@@ -52,7 +52,8 @@ private data class DrawerNavItem(
 @Composable
 fun MediCareApp(
     viewModel: MediCareViewModel,
-    uiState: MediCareUiState
+    uiState: MediCareUiState,
+    onSwitchPortal: () -> Unit = {}
 ) {
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -175,6 +176,7 @@ fun MediCareApp(
                     viewModel = viewModel,
                     uiState = uiState,
                     onOpenDrawer = if (isExpandedScreen) null else ({ scope.launch { drawerState.open() } }),
+                    onSwitchPortal = onSwitchPortal,
                     modifier = Modifier.padding(innerPadding)
                 )
             }
@@ -192,7 +194,8 @@ fun MediCareApp(
                             uiState = uiState,
                             items = sidebarItems,
                             currentRoute = currentRoute,
-                            onSelect = { route -> navigateToRoute(route) }
+                            onSelect = { route -> navigateToRoute(route) },
+                            onSwitchPortal = onSwitchPortal
                         )
                     }
                 },
@@ -214,6 +217,10 @@ fun MediCareApp(
                             onSelect = { route ->
                                 scope.launch { drawerState.close() }
                                 navigateToRoute(route)
+                            },
+                            onSwitchPortal = {
+                                scope.launch { drawerState.close() }
+                                onSwitchPortal()
                             }
                         )
                     }
@@ -231,7 +238,8 @@ private fun MediCareSidebarContent(
     uiState: MediCareUiState,
     items: List<DrawerNavItem>,
     currentRoute: String?,
-    onSelect: (String) -> Unit
+    onSelect: (String) -> Unit,
+    onSwitchPortal: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -258,6 +266,18 @@ private fun MediCareSidebarContent(
                 Text("MediCare", style = MaterialTheme.typography.titleLarge, color = MediTeal, fontWeight = FontWeight.Bold)
                 Text("Patient Portal", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }
+        OutlinedButton(
+            onClick = onSwitchPortal,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 4.dp)
+                .testTag("patient_sidebar_switch_portal_btn")
+        ) {
+            Icon(Icons.Outlined.SwapHoriz, null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Switch Hospital Portal")
         }
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
@@ -309,6 +329,7 @@ private fun MediCareNavHost(
     viewModel: MediCareViewModel,
     uiState: MediCareUiState,
     onOpenDrawer: (() -> Unit)?,
+    onSwitchPortal: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val startDestination = if (uiState.isLoggedIn) MediCareRoutes.DASHBOARD else MediCareRoutes.LOGIN
@@ -336,7 +357,8 @@ private fun MediCareNavHost(
                         }
                     }
                 },
-                onNavigateRegister = { navController.navigate(MediCareRoutes.REGISTER) }
+                onNavigateRegister = { navController.navigate(MediCareRoutes.REGISTER) },
+                onSwitchPortal = onSwitchPortal
             )
         }
 
