@@ -1,0 +1,6 @@
+{
+  "name": "MediCare",
+  "description": "MediCare Hospital Management System Patient Panel — appointments, OPD tokens, medical records, lab reports, IPD care, billing, and family health management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

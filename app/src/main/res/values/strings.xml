@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">MediCare</string>
+    <string name="hospital_full_name">MediCare Multi-Speciality Hospital</string>
+    <string name="hero_banner_title">Your Health, Our Priority</string>
+    <string name="hero_banner_subtitle">24x7 Expert Doctors, Instant OPD Tokens &amp; Digital Care</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_appointments">Appointments</string>
+    <string name="nav_records">Records</string>
+    <string name="nav_ipd">IPD</string>
+    <string name="nav_profile">Profile</string>
+    <string name="action_book_appointment">Book Appointment</string>
+    <string name="action_sign_in">Sign In</string>
+    <string name="action_register">Create Account</string>
+    <string name="action_verify_otp">Verify &amp; Continue</string>
+    <string name="action_emergency_call">Call Emergency</string>
+    <string name="action_request_ambulance">Request Ambulance</string>
+    <string name="demo_mode_badge">Prototype Demo Mode</string>
+</resources>
