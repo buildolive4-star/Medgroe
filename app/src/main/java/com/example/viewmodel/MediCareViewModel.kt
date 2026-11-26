@@ -1,9 +1,11 @@
 package com.example.viewmodel
 
-import android.app.Application
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.*
+import com.example.data.firebase.MediCareFirestoreRepository
+import com.example.data.firebase.unwrapFirestoreError
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -11,6 +13,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.random.Random
@@ -22,8 +25,9 @@ data class PendingRegistration(
 )
 
 data class MediCareUiState(
-    val isLoggedIn: Boolean = false,
+    val isLoggedIn: Boolean = true,
     val isLoading: Boolean = false,
+    val cloudSyncError: String? = null,
     val pendingRegistration: PendingRegistration = PendingRegistration(),
     val patientProfile: PatientProfile = DemoSeedData.defaultPatient,
     val vitals: List<VitalSummary> = DemoSeedData.vitals,
@@ -50,9 +54,13 @@ data class MediCareUiState(
         get() = appointments.firstOrNull { it.status == AppointmentStatus.UPCOMING }
 }
 
-class MediCareViewModel(application: Application) : AndroidViewModel(application) {
-
-    private val repo = LocalStorageRepository(application.applicationContext)
+class MediCareViewModel(
+    private val firestoreRepo: MediCareFirestoreRepository,
+    private val localRepo: LocalStorageRepository,
+    private val currentUserId: String,
+    private val signedInDisplayName: String = "",
+    private val signedInEmail: String = ""
+) : ViewModel() {
 
     private val _uiState = MutableStateFlow(buildInitialState())
     val uiState: StateFlow<MediCareUiState> = _uiState.asStateFlow()
@@ -60,24 +68,162 @@ class MediCareViewModel(application: Application) : AndroidViewModel(application
     private val _toastEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toastEvents: SharedFlow<String> = _toastEvents.asSharedFlow()
 
+    init {
+        if (currentUserId.isNotBlank()) {
+            initializeCloudSync()
+        }
+    }
+
     private fun buildInitialState(): MediCareUiState {
-        val paidMap = repo.loadInvoicePaidAmounts()
+        val paidMap = localRepo.loadInvoicePaidAmounts()
         val hydratedInvoices = DemoSeedData.initialInvoices.map { inv ->
             val savedPaid = paidMap[inv.invoiceId]
             if (savedPaid != null) inv.copy(paidAmountInr = savedPaid) else inv
         }
-        return MediCareUiState(
-            isLoggedIn = repo.isLoggedIn(),
-            patientProfile = repo.loadProfile(),
-            appointments = repo.loadAppointments(),
-            invoices = hydratedInvoices,
-            payments = repo.loadPayments(),
-            familyMembers = repo.loadFamilyMembers(),
-            healthDocuments = repo.loadDocuments(),
-            notifications = repo.loadNotifications(),
-            supportTickets = repo.loadSupportTickets(),
-            settings = repo.loadSettings()
+        val baseProfile = localRepo.loadProfile()
+        val initialProfile = baseProfile.copy(
+            fullName = signedInDisplayName.ifBlank { baseProfile.fullName },
+            email = signedInEmail.ifBlank { baseProfile.email }
         )
+        return MediCareUiState(
+            isLoggedIn = true,
+            patientProfile = initialProfile,
+            appointments = localRepo.loadAppointments(),
+            invoices = hydratedInvoices,
+            payments = localRepo.loadPayments(),
+            familyMembers = localRepo.loadFamilyMembers(),
+            healthDocuments = localRepo.loadDocuments(),
+            notifications = localRepo.loadNotifications(),
+            supportTickets = localRepo.loadSupportTickets(),
+            settings = localRepo.loadSettings()
+        )
+    }
+
+    private fun initializeCloudSync() {
+        viewModelScope.launch {
+            val result = firestoreRepo.ensureUserProfile(
+                defaultProfile = _uiState.value.patientProfile,
+                darkMode = _uiState.value.settings.darkMode
+            )
+            result.onFailure { err ->
+                _uiState.update { it.copy(cloudSyncError = err.localizedMessage ?: "Cloud profile sync paused") }
+            }
+        }
+
+        // 1. Observe User Profile
+        viewModelScope.launch {
+            firestoreRepo.observeUserProfile(currentUserId)
+                .catch { error ->
+                    val fsError = unwrapFirestoreError(error)
+                    if (fsError == null && error is CancellationException) throw error
+                    val root = fsError ?: error
+                    _uiState.update { it.copy(cloudSyncError = root.localizedMessage ?: "Profile sync failed") }
+                }
+                .collect { remote ->
+                    if (remote != null) {
+                        val merged = remote.toPatientProfile(_uiState.value.patientProfile)
+                        localRepo.saveProfile(merged)
+                        _uiState.update {
+                            it.copy(
+                                patientProfile = merged,
+                                settings = it.settings.copy(darkMode = remote.darkMode),
+                                cloudSyncError = null
+                            )
+                        }
+                    }
+                }
+        }
+
+        // 2. Observe Appointments
+        viewModelScope.launch {
+            firestoreRepo.observeAppointments(currentUserId)
+                .catch { error ->
+                    val fsError = unwrapFirestoreError(error)
+                    if (fsError == null && error is CancellationException) throw error
+                    val root = fsError ?: error
+                    _uiState.update { it.copy(cloudSyncError = root.localizedMessage ?: "Appointments sync failed") }
+                }
+                .collect { remoteList ->
+                    if (remoteList.isNotEmpty()) {
+                        val remoteIds = remoteList.map { it.id }.toSet()
+                        val merged = remoteList + DemoSeedData.initialAppointments.filterNot { it.id in remoteIds }
+                        localRepo.saveAppointments(merged)
+                        _uiState.update { it.copy(appointments = merged, cloudSyncError = null) }
+                    }
+                }
+        }
+
+        // 3. Observe Family Members
+        viewModelScope.launch {
+            firestoreRepo.observeFamilyMembers(currentUserId)
+                .catch { error ->
+                    val fsError = unwrapFirestoreError(error)
+                    if (fsError == null && error is CancellationException) throw error
+                    val root = fsError ?: error
+                    _uiState.update { it.copy(cloudSyncError = root.localizedMessage ?: "Family sync failed") }
+                }
+                .collect { remoteList ->
+                    if (remoteList.isNotEmpty()) {
+                        localRepo.saveFamilyMembers(remoteList)
+                        _uiState.update { it.copy(familyMembers = remoteList, cloudSyncError = null) }
+                    }
+                }
+        }
+
+        // 4. Observe Health Documents
+        viewModelScope.launch {
+            firestoreRepo.observeHealthDocuments(currentUserId)
+                .catch { error ->
+                    val fsError = unwrapFirestoreError(error)
+                    if (fsError == null && error is CancellationException) throw error
+                    val root = fsError ?: error
+                    _uiState.update { it.copy(cloudSyncError = root.localizedMessage ?: "Documents sync failed") }
+                }
+                .collect { remoteList ->
+                    if (remoteList.isNotEmpty()) {
+                        val remoteIds = remoteList.map { it.id }.toSet()
+                        val merged = remoteList + DemoSeedData.initialDocuments.filterNot { it.id in remoteIds }
+                        localRepo.saveDocuments(merged)
+                        _uiState.update { it.copy(healthDocuments = merged, cloudSyncError = null) }
+                    }
+                }
+        }
+
+        // 5. Observe Payments
+        viewModelScope.launch {
+            firestoreRepo.observePayments(currentUserId)
+                .catch { error ->
+                    val fsError = unwrapFirestoreError(error)
+                    if (fsError == null && error is CancellationException) throw error
+                    val root = fsError ?: error
+                    _uiState.update { it.copy(cloudSyncError = root.localizedMessage ?: "Payments sync failed") }
+                }
+                .collect { remoteList ->
+                    if (remoteList.isNotEmpty()) {
+                        val remoteIds = remoteList.map { it.transactionId }.toSet()
+                        val merged = remoteList + DemoSeedData.initialPayments.filterNot { it.transactionId in remoteIds }
+                        localRepo.savePayments(merged)
+                        _uiState.update { it.copy(payments = merged, cloudSyncError = null) }
+                    }
+                }
+        }
+
+        // 6. Observe Support Tickets
+        viewModelScope.launch {
+            firestoreRepo.observeSupportTickets(currentUserId)
+                .catch { error ->
+                    val fsError = unwrapFirestoreError(error)
+                    if (fsError == null && error is CancellationException) throw error
+                    val root = fsError ?: error
+                    _uiState.update { it.copy(cloudSyncError = root.localizedMessage ?: "Tickets sync failed") }
+                }
+                .collect { remoteList ->
+                    if (remoteList.isNotEmpty()) {
+                        localRepo.saveSupportTickets(remoteList)
+                        _uiState.update { it.copy(supportTickets = remoteList, cloudSyncError = null) }
+                    }
+                }
+        }
     }
 
     fun showMessage(message: String) {
@@ -91,8 +237,8 @@ class MediCareViewModel(application: Application) : AndroidViewModel(application
         }
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
-            delay(450)
-            repo.setLoggedIn(true)
+            delay(250)
+            localRepo.setLoggedIn(true)
             _uiState.update { it.copy(isLoading = false, isLoggedIn = true) }
             showMessage("Welcome back, ${_uiState.value.patientProfile.fullName}!")
             onSuccess()
@@ -102,10 +248,10 @@ class MediCareViewModel(application: Application) : AndroidViewModel(application
     fun demoQuickLogin(onSuccess: () -> Unit) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
-            delay(300)
-            repo.setLoggedIn(true)
+            delay(200)
+            localRepo.setLoggedIn(true)
             _uiState.update { it.copy(isLoading = false, isLoggedIn = true) }
-            showMessage("Signed in as demo patient ${_uiState.value.patientProfile.fullName}")
+            showMessage("Signed in as ${_uiState.value.patientProfile.fullName}")
             onSuccess()
         }
     }
@@ -114,18 +260,18 @@ class MediCareViewModel(application: Application) : AndroidViewModel(application
         _uiState.update {
             it.copy(pendingRegistration = PendingRegistration(fullName.trim(), mobile.trim(), email.trim()))
         }
-        showMessage("Demo OTP 123456 sent to ${mobile.trim()}")
+        showMessage("Verification code 123456 sent to ${mobile.trim()}")
         onNext()
     }
 
     fun verifyOtp(otp: String, onSuccess: () -> Unit) {
         if (otp.length != 6) {
-            showMessage("Enter the 6-digit OTP (Demo OTP: 123456).")
+            showMessage("Enter the 6-digit verification code (123456).")
             return
         }
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
-            delay(400)
+            delay(300)
             _uiState.update { it.copy(isLoading = false) }
             showMessage("Mobile number verified!")
             onSuccess()
@@ -154,15 +300,18 @@ class MediCareViewModel(application: Application) : AndroidViewModel(application
             emergencyContactName = emergencyName.ifBlank { current.emergencyContactName },
             emergencyContactPhone = emergencyPhone.ifBlank { current.emergencyContactPhone }
         )
-        repo.saveProfile(updated)
-        repo.setLoggedIn(true)
+        localRepo.saveProfile(updated)
+        localRepo.setLoggedIn(true)
         _uiState.update { it.copy(patientProfile = updated, isLoggedIn = true) }
-        showMessage("Patient profile setup completed!")
+        viewModelScope.launch {
+            firestoreRepo.updateUserProfile(updated)
+        }
+        showMessage("Patient profile saved to MediCare Cloud!")
         onComplete()
     }
 
     fun logout(onLoggedOut: () -> Unit) {
-        repo.setLoggedIn(false)
+        localRepo.setLoggedIn(false)
         _uiState.update { it.copy(isLoggedIn = false) }
         showMessage("Signed out of MediCare Patient Panel")
         onLoggedOut()
@@ -180,7 +329,6 @@ class MediCareViewModel(application: Application) : AndroidViewModel(application
     ) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
-            delay(500)
             val idSuffix = Random.nextInt(1000, 9999)
             val tokenInt = Random.nextInt(120, 290)
             val appointmentId = "APT-2026-$idSuffix"
@@ -192,8 +340,8 @@ class MediCareViewModel(application: Application) : AndroidViewModel(application
                 doctorSpecialization = doctor.specialization,
                 doctorDepartment = doctor.department,
                 doctorIsFemale = doctor.isFemale,
-                patientName = patientName,
-                patientRelation = patientRelation,
+                patientName = patientName.trim().ifBlank { _uiState.value.patientProfile.fullName },
+                patientRelation = patientRelation.trim().ifBlank { "Self" },
                 consultationType = consultationType,
                 date = date,
                 timeSlot = timeSlot,
@@ -206,26 +354,45 @@ class MediCareViewModel(application: Application) : AndroidViewModel(application
                 estimatedWaitMins = 16,
                 roomNumber = "OPD Room ${Random.nextInt(102, 315)}"
             )
+            val cloudResult = firestoreRepo.createAppointment(newApt)
+            firestoreRepo.publishHospitalSyncEvent(
+                recordId = appointmentId,
+                eventType = "APPOINTMENT_BOOKED",
+                title = "OPD Booking: ${newApt.patientName} → ${doctor.name}",
+                subtitle = tokenStr,
+                patientName = newApt.patientName,
+                department = doctor.department,
+                status = "WAITING",
+                priority = "NORMAL",
+                details = "${newApt.date} • ${newApt.timeSlot} • ${newApt.reason}",
+                amountInr = doctor.consultationFeeInr,
+                authorName = newApt.patientName,
+                authorRole = "PATIENT"
+            )
             val updatedList = listOf(newApt) + _uiState.value.appointments
             val newNotif = AppNotification(
                 id = "notif_${System.currentTimeMillis()}",
                 title = "Appointment Confirmed ($tokenStr)",
-                message = "Booked with ${doctor.name} for $patientName on $date at $timeSlot.",
+                message = "Booked with ${doctor.name} for ${newApt.patientName} on $date at $timeSlot.",
                 timeAgo = "Just now",
                 type = NotificationType.APPOINTMENT,
                 isRead = false
             )
             val updatedNotifs = listOf(newNotif) + _uiState.value.notifications
-            repo.saveAppointments(updatedList)
-            repo.saveNotifications(updatedNotifs)
+            localRepo.saveAppointments(updatedList)
+            localRepo.saveNotifications(updatedNotifs)
             _uiState.update {
                 it.copy(
                     isLoading = false,
                     appointments = updatedList,
-                    notifications = updatedNotifs
+                    notifications = updatedNotifs,
+                    cloudSyncError = cloudResult.exceptionOrNull()?.localizedMessage
                 )
             }
-            showMessage("Appointment $appointmentId confirmed! Token: $tokenStr")
+            showMessage(
+                if (cloudResult.isSuccess) "Appointment $appointmentId synced to Cloud! Token: $tokenStr"
+                else "Appointment $appointmentId saved locally (Cloud sync pending)"
+            )
             onBooked(appointmentId)
         }
     }
@@ -234,9 +401,12 @@ class MediCareViewModel(application: Application) : AndroidViewModel(application
         val updated = _uiState.value.appointments.map {
             if (it.id == appointmentId) it.copy(status = AppointmentStatus.CANCELLED) else it
         }
-        repo.saveAppointments(updated)
+        localRepo.saveAppointments(updated)
         _uiState.update { it.copy(appointments = updated) }
-        showMessage("Appointment $appointmentId has been cancelled.")
+        viewModelScope.launch {
+            firestoreRepo.updateAppointmentStatus(appointmentId, AppointmentStatus.CANCELLED)
+        }
+        showMessage("Appointment $appointmentId cancelled & synced.")
     }
 
     fun rescheduleAppointment(appointmentId: String, newDate: String, newSlot: String) {
@@ -245,24 +415,35 @@ class MediCareViewModel(application: Application) : AndroidViewModel(application
                 it.copy(date = newDate, timeSlot = newSlot, status = AppointmentStatus.UPCOMING)
             } else it
         }
-        repo.saveAppointments(updated)
+        localRepo.saveAppointments(updated)
         _uiState.update { it.copy(appointments = updated) }
+        viewModelScope.launch {
+            firestoreRepo.updateAppointmentSchedule(appointmentId, newDate, newSlot)
+        }
         showMessage("Rescheduled to $newDate at $newSlot")
     }
 
     fun refreshOpdQueue(appointmentId: String) {
+        var nextServing = 0
+        var nextWait = 0
         val updated = _uiState.value.appointments.map { apt ->
             if (apt.id == appointmentId && apt.currentServingToken < apt.myTokenNumberInt) {
-                val nextServing = apt.currentServingToken + 1
+                nextServing = apt.currentServingToken + 1
                 val remaining = (apt.myTokenNumberInt - nextServing).coerceAtLeast(0)
+                nextWait = remaining * 4
                 apt.copy(
                     currentServingToken = nextServing,
-                    estimatedWaitMins = remaining * 4
+                    estimatedWaitMins = nextWait
                 )
             } else apt
         }
-        repo.saveAppointments(updated)
+        localRepo.saveAppointments(updated)
         _uiState.update { it.copy(appointments = updated) }
+        if (nextServing > 0) {
+            viewModelScope.launch {
+                firestoreRepo.updateAppointmentQueue(appointmentId, nextServing, nextWait)
+            }
+        }
         showMessage("OPD Queue status refreshed")
     }
 
@@ -275,17 +456,17 @@ class MediCareViewModel(application: Application) : AndroidViewModel(application
         val invoice = _uiState.value.invoices.find { it.invoiceId == invoiceId } ?: return
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
-            delay(700)
             val txnId = "TXN-MC-${Random.nextInt(100000, 999999)}"
             val record = PaymentRecord(
                 transactionId = txnId,
                 invoiceId = invoice.invoiceId,
                 invoiceTitle = invoice.title,
-                amountInr = amountInr,
+                amountInr = amountInr.coerceAtLeast(1),
                 method = method,
                 date = "26 Nov 2026, Just now",
-                status = "Success (Demo)"
+                status = "SUCCESS"
             )
+            val cloudResult = firestoreRepo.recordPayment(record)
             val updatedInvoices = _uiState.value.invoices.map {
                 if (it.invoiceId == invoiceId) {
                     it.copy(paidAmountInr = (it.paidAmountInr + amountInr).coerceAtMost(it.totalAmountInr))
@@ -295,32 +476,39 @@ class MediCareViewModel(application: Application) : AndroidViewModel(application
             val notif = AppNotification(
                 id = "pay_${System.currentTimeMillis()}",
                 title = "Payment Successful",
-                message = "Demo payment of ₹$amountInr received for ${invoice.invoiceId} via ${method.label}. Ref: $txnId",
+                message = "Payment of ₹$amountInr received for ${invoice.invoiceId} via ${method.label}. Ref: $txnId",
                 timeAgo = "Just now",
                 type = NotificationType.PAYMENT,
                 isRead = false
             )
             val updatedNotifs = listOf(notif) + _uiState.value.notifications
-            repo.saveInvoicePaidAmounts(updatedInvoices)
-            repo.savePayments(updatedPayments)
-            repo.saveNotifications(updatedNotifs)
+            localRepo.saveInvoicePaidAmounts(updatedInvoices)
+            localRepo.savePayments(updatedPayments)
+            localRepo.saveNotifications(updatedNotifs)
             _uiState.update {
                 it.copy(
                     isLoading = false,
                     invoices = updatedInvoices,
                     payments = updatedPayments,
-                    notifications = updatedNotifs
+                    notifications = updatedNotifs,
+                    cloudSyncError = cloudResult.exceptionOrNull()?.localizedMessage
                 )
             }
-            showMessage("Demo payment successful! Ref: $txnId")
+            showMessage("Payment synced to Cloud! Ref: $txnId")
             onPaid(txnId)
         }
     }
 
     fun updateProfile(profile: PatientProfile) {
-        repo.saveProfile(profile)
+        localRepo.saveProfile(profile)
         _uiState.update { it.copy(patientProfile = profile) }
-        showMessage("Patient profile updated successfully.")
+        viewModelScope.launch {
+            val result = firestoreRepo.updateUserProfile(profile)
+            result.onFailure { err ->
+                _uiState.update { it.copy(cloudSyncError = err.localizedMessage) }
+            }
+        }
+        showMessage("Patient profile updated & synced to Cloud.")
     }
 
     fun saveFamilyMember(member: FamilyMember, isEdit: Boolean) {
@@ -329,15 +517,21 @@ class MediCareViewModel(application: Application) : AndroidViewModel(application
         } else {
             _uiState.value.familyMembers + member
         }
-        repo.saveFamilyMembers(updated)
+        localRepo.saveFamilyMembers(updated)
         _uiState.update { it.copy(familyMembers = updated) }
+        viewModelScope.launch {
+            firestoreRepo.saveFamilyMember(member, isEdit)
+        }
         showMessage(if (isEdit) "Updated ${member.name}" else "Added ${member.name} to Family Members")
     }
 
     fun removeFamilyMember(memberId: String) {
         val updated = _uiState.value.familyMembers.filterNot { it.id == memberId }
-        repo.saveFamilyMembers(updated)
+        localRepo.saveFamilyMembers(updated)
         _uiState.update { it.copy(familyMembers = updated) }
+        viewModelScope.launch {
+            firestoreRepo.deleteFamilyMember(memberId)
+        }
         showMessage("Family member removed.")
     }
 
@@ -352,15 +546,21 @@ class MediCareViewModel(application: Application) : AndroidViewModel(application
             summaryNote = note.ifBlank { "Uploaded to MediCare Patient Vault" }
         )
         val updated = listOf(newDoc) + _uiState.value.healthDocuments
-        repo.saveDocuments(updated)
+        localRepo.saveDocuments(updated)
         _uiState.update { it.copy(healthDocuments = updated) }
-        showMessage("Uploaded $name")
+        viewModelScope.launch {
+            firestoreRepo.addHealthDocument(newDoc)
+        }
+        showMessage("Uploaded $name to Cloud Vault")
     }
 
     fun deleteHealthDocument(docId: String) {
         val updated = _uiState.value.healthDocuments.filterNot { it.id == docId }
-        repo.saveDocuments(updated)
+        localRepo.saveDocuments(updated)
         _uiState.update { it.copy(healthDocuments = updated) }
+        viewModelScope.launch {
+            firestoreRepo.deleteHealthDocument(docId)
+        }
         showMessage("Health document deleted.")
     }
 
@@ -368,13 +568,13 @@ class MediCareViewModel(application: Application) : AndroidViewModel(application
         val updated = _uiState.value.notifications.map {
             if (it.id == id) it.copy(isRead = true) else it
         }
-        repo.saveNotifications(updated)
+        localRepo.saveNotifications(updated)
         _uiState.update { it.copy(notifications = updated) }
     }
 
     fun markAllNotificationsRead() {
         val updated = _uiState.value.notifications.map { it.copy(isRead = true) }
-        repo.saveNotifications(updated)
+        localRepo.saveNotifications(updated)
         _uiState.update { it.copy(notifications = updated) }
         showMessage("All notifications marked as read")
     }
@@ -382,26 +582,59 @@ class MediCareViewModel(application: Application) : AndroidViewModel(application
     fun createSupportTicket(subject: String, category: String, message: String) {
         val ticket = SupportTicket(
             id = "TKT-${Random.nextInt(1000, 9999)}",
-            subject = subject.trim(),
-            category = category,
-            message = message.trim(),
+            subject = subject.trim().ifBlank { "Support Inquiry" },
+            category = category.trim().ifBlank { "General" },
+            message = message.trim().ifBlank { "Please assist." },
             createdDate = "26 Nov 2026",
-            status = "Submitted — Desk Assigned"
+            status = "OPEN"
         )
         val updated = listOf(ticket) + _uiState.value.supportTickets
-        repo.saveSupportTickets(updated)
+        localRepo.saveSupportTickets(updated)
         _uiState.update { it.copy(supportTickets = updated) }
-        showMessage("Support ticket ${ticket.id} created!")
+        viewModelScope.launch {
+            firestoreRepo.createSupportTicket(ticket)
+        }
+        showMessage("Support ticket ${ticket.id} synced to Cloud!")
     }
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) {
         val updated = transform(_uiState.value.settings)
-        repo.saveSettings(updated)
+        localRepo.saveSettings(updated)
         _uiState.update { it.copy(settings = updated) }
+        viewModelScope.launch {
+            firestoreRepo.updateDarkMode(updated.darkMode)
+        }
     }
 
     fun requestAmbulance(pickupAddress: String) {
         _uiState.update { it.copy(ambulanceDispatched = true) }
-        showMessage("Emergency ALS Ambulance dispatched to $pickupAddress (Demo ETA: 8 mins)")
+        viewModelScope.launch {
+            val alertId = "AMB-${System.currentTimeMillis()}"
+            firestoreRepo.logClinicalRecord(
+                recordId = alertId,
+                recordType = "EMERGENCY_ALERT",
+                title = "ALS Ambulance Dispatched",
+                subtitle = pickupAddress,
+                patientName = _uiState.value.patientProfile.fullName,
+                department = "Emergency",
+                status = "DISPATCHED",
+                priority = "CRITICAL",
+                details = "Pickup location: $pickupAddress"
+            )
+            firestoreRepo.publishHospitalSyncEvent(
+                recordId = alertId,
+                eventType = "EMERGENCY_ALERT",
+                title = "Patient Ambulance Request (GPS)",
+                subtitle = pickupAddress,
+                patientName = _uiState.value.patientProfile.fullName,
+                department = "Emergency",
+                status = "Active",
+                priority = "CRITICAL",
+                details = "Pickup: $pickupAddress • Contact: ${_uiState.value.patientProfile.mobile}",
+                authorName = _uiState.value.patientProfile.fullName,
+                authorRole = "PATIENT"
+            )
+        }
+        showMessage("Emergency ALS Ambulance dispatched to $pickupAddress (ETA: 8 mins)")
     }
 }

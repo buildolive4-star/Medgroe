@@ -107,11 +107,83 @@ fun AdminDashboardScreen(
                         IconButton(onClick = onOpenDrawer) { Icon(Icons.Default.Menu, contentDescription = "Menu") }
                     }
                     Column {
-                        Text("Welcome Back, Hospital Admin", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text("${uiState.hospitalConfig.hospitalName} • 26 Nov 2026", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            text = if (uiState.isMainAdmin) "Main Super Admin" else "Co-Admin: ${uiState.activeCoAdminName ?: "ERP"}",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text("${uiState.hospitalConfig.hospitalName} • Live Control", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                IconButton(onClick = { onNavigate(AdminRoutes.NOTIFICATIONS) }) { Icon(Icons.Outlined.Notifications, contentDescription = "Notifications") }
+                Row {
+                    IconButton(onClick = { onNavigate(AdminRoutes.CHAT) }) { Icon(Icons.Outlined.Forum, contentDescription = "Hospital Live Chat", tint = MediTeal) }
+                    IconButton(onClick = { onNavigate(AdminRoutes.NOTIFICATIONS) }) { Icon(Icons.Outlined.Notifications, contentDescription = "Notifications") }
+                }
+            }
+        }
+
+        // Master Super Admin Command Center Banner
+        item {
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = AdminRoyalDeep),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        StatusPill(
+                            text = if (uiState.isMainAdmin) "MASTER CONTROL • buildolive4@gmail.com" else "CO-ADMIN ACCESS",
+                            containerColor = AdminGold.copy(alpha = 0.25f),
+                            contentColor = Color.White
+                        )
+                        StatusPill(
+                            text = "${uiState.coAdmins.count { it.active }} Active Co-Admins",
+                            containerColor = Color.White.copy(alpha = 0.14f),
+                            contentColor = Color.White
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = "Control All 4 Hospital Panels Live",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Toggle Patient, Doctor & Nurse features ON/OFF, create or suspend Co-Admins, and broadcast notices in real time.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.82f)
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { onNavigate(AdminRoutes.FEATURE_CONTROL) },
+                            colors = ButtonDefaults.buttonColors(containerColor = MediAqua, contentColor = AdminRoyalDeep),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.weight(1f).testTag("admin_open_feature_control_btn")
+                        ) {
+                            Icon(Icons.Filled.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Feature Switches", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        }
+                        Button(
+                            onClick = { onNavigate(AdminRoutes.CO_ADMINS) },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.16f), contentColor = Color.White),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.weight(1f).testTag("admin_open_coadmins_btn")
+                        ) {
+                            Icon(Icons.Filled.ManageAccounts, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Co-Admins", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
             }
         }
 

@@ -1,27 +1,47 @@
 package com.example.viewmodel
 
-import android.app.Application
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.example.data.*
+import com.example.data.firebase.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlin.random.Random
 
 data class HmsSuiteUiState(
     val activePortal: ActivePortal = ActivePortal.HUB,
-    val doctorLoggedIn: Boolean = false,
-    val staffLoggedIn: Boolean = false,
+    val lockedPanel: String = "ALL",
+    val signedInUserId: String = "",
+    val signedInDisplayName: String = "",
+    val signedInEmail: String = "",
+    val isMainAdmin: Boolean = false,
+    val activeCoAdminId: String? = null,
+    val activeCoAdminName: String? = null,
+    val adminSuspendedNotice: String? = null,
+    val doctorLoggedIn: Boolean = true,
+    val staffLoggedIn: Boolean = true,
     val adminLoggedIn: Boolean = false,
     val staffRole: StaffRole = StaffRole.NURSE,
     val staffShiftActive: Boolean = true,
     val staffCheckedInTime: String = "06:54 AM",
     val staffCheckedOutTime: String = "—",
     val darkMode: Boolean = false,
+    val cloudSyncedRecordsCount: Int = 0,
+    val cloudSyncError: String? = null,
+
+    // Master Admin Live Feature Controls, Co-Admins, Live Chat & Cross-Panel Sync
+    val featureConfig: HospitalFeatureConfig = HospitalFeatureConfig(),
+    val coAdmins: List<CoAdminAccount> = emptyList(),
+    val chatMessages: List<HospitalChatMessage> = emptyList(),
+    val hospitalSyncEvents: List<HospitalSyncEvent> = emptyList(),
 
     // Doctor Data
     val doctorProfile: DoctorAccountProfile = HmsSeedData.defaultDoctorProfile,
@@ -95,12 +115,36 @@ data class HmsSuiteUiState(
     val generatedDischargeSummary: String = ""
 )
 
-class HmsSuiteViewModel(application: Application) : AndroidViewModel(application) {
+class HmsSuiteViewModel(
+    private val firestoreRepo: MediCareFirestoreRepository,
+    private val currentUserId: String,
+    private val signedInDisplayName: String = "",
+    private val signedInEmail: String = "",
+    private val lockedPanel: String = "ALL",
+    initialDarkMode: Boolean = false,
+    private val onPersistDarkModeLocal: (Boolean) -> Unit = {}
+) : ViewModel() {
 
-    private val prefs = application.getSharedPreferences("medicare_hms_suite_v1", android.content.Context.MODE_PRIVATE)
+    private val mainAdminFlag = signedInEmail.equals(MAIN_ADMIN_EMAIL, ignoreCase = true)
+
+    private val initialPortal = when (lockedPanel.uppercase()) {
+        "PATIENT" -> ActivePortal.PATIENT
+        "DOCTOR" -> ActivePortal.DOCTOR
+        "STAFF", "NURSE" -> ActivePortal.STAFF
+        "ADMIN" -> ActivePortal.ADMIN
+        else -> ActivePortal.HUB
+    }
+
     private val _uiState = MutableStateFlow(
         HmsSuiteUiState(
-            darkMode = prefs.getBoolean("dark_mode", false)
+            activePortal = initialPortal,
+            lockedPanel = lockedPanel.uppercase(),
+            signedInUserId = currentUserId,
+            signedInDisplayName = signedInDisplayName,
+            signedInEmail = signedInEmail,
+            isMainAdmin = mainAdminFlag,
+            adminLoggedIn = mainAdminFlag,
+            darkMode = initialDarkMode
         )
     )
     val uiState: StateFlow<HmsSuiteUiState> = _uiState.asStateFlow()
@@ -108,22 +152,458 @@ class HmsSuiteViewModel(application: Application) : AndroidViewModel(application
     private val _toastEvents = MutableSharedFlow<String>(extraBufferCapacity = 10)
     val toastEvents: SharedFlow<String> = _toastEvents.asSharedFlow()
 
+    init {
+        if (currentUserId.isNotBlank()) {
+            observeCloudClinicalRecords()
+            observeFeatureConfig()
+            observeCoAdmins()
+            observeHospitalChat()
+            observeHospitalSyncEvents()
+        }
+    }
+
+    private fun observeFeatureConfig() {
+        viewModelScope.launch {
+            firestoreRepo.observeFeatureConfig()
+                .catch { error ->
+                    val fsError = unwrapFirestoreError(error)
+                    if (fsError == null && error is CancellationException) throw error
+                    _uiState.update { it.copy(cloudSyncError = (fsError ?: error).localizedMessage) }
+                }
+                .collect { config ->
+                    _uiState.update { it.copy(featureConfig = config) }
+                }
+        }
+    }
+
+    private fun observeCoAdmins() {
+        viewModelScope.launch {
+            firestoreRepo.observeCoAdmins()
+                .catch { error ->
+                    val fsError = unwrapFirestoreError(error)
+                    if (fsError == null && error is CancellationException) throw error
+                    _uiState.update { it.copy(cloudSyncError = (fsError ?: error).localizedMessage) }
+                }
+                .collect { list ->
+                    _uiState.update { state ->
+                        val activeId = state.activeCoAdminId
+                        if (!state.isMainAdmin && activeId != null) {
+                            val match = list.find { it.id == activeId }
+                            if (match == null || match.suspended) {
+                                val reason = if (match == null) {
+                                    "Your Co-Admin account was removed by Main Admin ($MAIN_ADMIN_EMAIL)."
+                                } else {
+                                    "Your Co-Admin access has been suspended by Main Admin ($MAIN_ADMIN_EMAIL)."
+                                }
+                                state.copy(
+                                    coAdmins = list,
+                                    adminLoggedIn = false,
+                                    activeCoAdminId = null,
+                                    activeCoAdminName = null,
+                                    adminSuspendedNotice = reason
+                                )
+                            } else {
+                                state.copy(coAdmins = list, activeCoAdminName = match.name)
+                            }
+                        } else {
+                            state.copy(coAdmins = list)
+                        }
+                    }
+                }
+        }
+    }
+
+    private fun observeHospitalChat() {
+        viewModelScope.launch {
+            firestoreRepo.observeHospitalChat()
+                .catch { error ->
+                    val fsError = unwrapFirestoreError(error)
+                    if (fsError == null && error is CancellationException) throw error
+                    _uiState.update { it.copy(cloudSyncError = (fsError ?: error).localizedMessage) }
+                }
+                .collect { msgs ->
+                    _uiState.update { it.copy(chatMessages = msgs) }
+                }
+        }
+    }
+
+    private fun observeHospitalSyncEvents() {
+        viewModelScope.launch {
+            firestoreRepo.observeHospitalSyncEvents()
+                .catch { error ->
+                    val fsError = unwrapFirestoreError(error)
+                    if (fsError == null && error is CancellationException) throw error
+                    _uiState.update { it.copy(cloudSyncError = (fsError ?: error).localizedMessage) }
+                }
+                .collect { events ->
+                    _uiState.update { state ->
+                        val existingAptIds = state.opdQueue.map { it.appointmentId }.toSet()
+                        val syncedOpdBookings = events
+                            .filter { it.eventType == "APPOINTMENT_BOOKED" && it.id !in existingAptIds }
+                            .map { ev ->
+                                DoctorOpdItem(
+                                    appointmentId = ev.id,
+                                    tokenNumber = ev.subtitle.ifBlank { "OPD-LIVE" },
+                                    patientId = "SYNC-${ev.authorUid.take(6).uppercase()}",
+                                    patientName = ev.patientName.ifBlank { ev.authorName },
+                                    age = 34,
+                                    gender = "Patient",
+                                    bloodGroup = "O+",
+                                    allergies = "See EMR",
+                                    department = ev.department.ifBlank { "General Medicine" },
+                                    date = "26 Nov 2026",
+                                    timeSlot = "Cloud Live Slot",
+                                    consultationType = "OPD",
+                                    reason = ev.details.ifBlank { ev.title },
+                                    waitingMins = 8,
+                                    status = QueueStatus.WAITING,
+                                    isToday = true
+                                )
+                            }
+
+                        val existingAlertIds = state.emergencyAlerts.map { it.id }.toSet()
+                        val syncedEmergencies = events
+                            .filter { it.eventType == "EMERGENCY_ALERT" && it.id !in existingAlertIds }
+                            .map { ev ->
+                                EmergencyAlertItem(
+                                    id = ev.id,
+                                    patientName = ev.patientName.ifBlank { ev.authorName },
+                                    patientId = "SYNC-${ev.authorUid.take(6).uppercase()}",
+                                    location = ev.subtitle.ifBlank { "GPS Emergency Pickup" },
+                                    alertType = ev.title,
+                                    priority = PriorityLevel.CRITICAL,
+                                    time = "Live Sync",
+                                    status = ev.status.ifBlank { "Active" },
+                                    responseNote = ev.details
+                                )
+                            }
+
+                        val existingNurseIds = state.nurseInstructions.map { it.id }.toSet()
+                        val syncedNurseOrders = events
+                            .filter { it.eventType == "NURSE_ORDER" && it.id !in existingNurseIds }
+                            .map { ev ->
+                                NurseInstructionItem(
+                                    id = ev.id,
+                                    patientName = ev.patientName.ifBlank { "Inpatient" },
+                                    wardRoomBed = ev.department.ifBlank { "IPD Live Ward" },
+                                    doctorName = ev.subtitle.ifBlank { ev.authorName },
+                                    category = ev.title,
+                                    details = ev.details,
+                                    priority = PriorityLevel.entries.firstOrNull { it.name == ev.priority } ?: PriorityLevel.URGENT,
+                                    startDate = "Live Sync",
+                                    endDate = "Ongoing",
+                                    status = ev.status.ifBlank { "Pending" }
+                                )
+                            }
+
+                        val remoteAudits = events.map { ev ->
+                            AuditLogEntry(
+                                id = ev.id,
+                                userName = "${ev.authorName} (${ev.authorRole})",
+                                employeeId = ev.eventType,
+                                action = ev.title,
+                                module = ev.department.ifBlank { ev.eventType },
+                                timestamp = "Live Sync",
+                                ipAddress = "Firestore"
+                            )
+                        }
+                        val remoteIds = remoteAudits.map { it.id }.toSet()
+                        val mergedAudits = remoteAudits + state.auditLogs.filterNot { it.id in remoteIds }
+
+                        state.copy(
+                            hospitalSyncEvents = events,
+                            cloudSyncedRecordsCount = maxOf(state.cloudSyncedRecordsCount, events.size),
+                            opdQueue = syncedOpdBookings + state.opdQueue,
+                            emergencyAlerts = syncedEmergencies + state.emergencyAlerts,
+                            nurseInstructions = syncedNurseOrders + state.nurseInstructions,
+                            auditLogs = mergedAudits.take(60)
+                        )
+                    }
+                }
+        }
+    }
+
+    private fun observeCloudClinicalRecords() {
+        viewModelScope.launch {
+            firestoreRepo.observeClinicalRecords(currentUserId)
+                .catch { error ->
+                    val fsError = unwrapFirestoreError(error)
+                    if (fsError == null && error is CancellationException) throw error
+                    val root = fsError ?: error
+                    _uiState.update { it.copy(cloudSyncError = root.localizedMessage ?: "Clinical sync paused") }
+                }
+                .collect { records ->
+                    val remoteAudits = records.map { rec ->
+                        AuditLogEntry(
+                            id = rec.id,
+                            userName = rec.subtitle.ifBlank { "Cloud Sync" },
+                            employeeId = rec.recordType,
+                            action = rec.title,
+                            module = rec.department.ifBlank { rec.recordType },
+                            timestamp = "Cloud Synced",
+                            ipAddress = "Firestore"
+                        )
+                    }
+                    val remoteIds = remoteAudits.map { it.id }.toSet()
+                    val mergedAudits = remoteAudits + _uiState.value.auditLogs.filterNot { it.id in remoteIds }
+                    _uiState.update {
+                        it.copy(
+                            cloudSyncedRecordsCount = maxOf(records.size, it.hospitalSyncEvents.size),
+                            auditLogs = mergedAudits.take(60),
+                            cloudSyncError = null
+                        )
+                    }
+                }
+        }
+    }
+
+    private fun syncClinicalRecord(
+        recordId: String,
+        recordType: String,
+        title: String,
+        subtitle: String = "",
+        patientName: String = "",
+        department: String = "",
+        status: String = "ACTIVE",
+        priority: String = "NORMAL",
+        details: String = "",
+        amountInr: Int = 0
+    ) {
+        val currentRole = when (_uiState.value.activePortal) {
+            ActivePortal.ADMIN -> if (_uiState.value.isMainAdmin) "MAIN_ADMIN" else "CO_ADMIN"
+            ActivePortal.DOCTOR -> "DOCTOR"
+            ActivePortal.STAFF -> "NURSE"
+            else -> "PATIENT"
+        }
+        val authorName = when (_uiState.value.activePortal) {
+            ActivePortal.ADMIN -> if (_uiState.value.isMainAdmin) "Main Admin" else (_uiState.value.activeCoAdminName ?: "Co-Admin")
+            ActivePortal.DOCTOR -> _uiState.value.doctorProfile.fullName
+            ActivePortal.STAFF -> _uiState.value.staffRole.label
+            else -> signedInDisplayName.ifBlank { "MediCare User" }
+        }
+        viewModelScope.launch {
+            val res = firestoreRepo.logClinicalRecord(
+                recordId = recordId,
+                recordType = recordType,
+                title = title,
+                subtitle = subtitle,
+                patientName = patientName,
+                department = department,
+                status = status,
+                priority = priority,
+                details = details,
+                amountInr = amountInr
+            )
+            firestoreRepo.publishHospitalSyncEvent(
+                recordId = recordId,
+                eventType = recordType,
+                title = title,
+                subtitle = subtitle,
+                patientName = patientName,
+                department = department,
+                status = status,
+                priority = priority,
+                details = details,
+                amountInr = amountInr,
+                authorName = authorName,
+                authorRole = currentRole
+            )
+            res.onFailure { err ->
+                _uiState.update { it.copy(cloudSyncError = err.localizedMessage) }
+            }
+        }
+    }
+
+    // ---- Master Admin Controls (buildolive4@gmail.com only) ----
+    fun updateFeatureConfig(newConfig: HospitalFeatureConfig) {
+        if (!_uiState.value.isMainAdmin) {
+            showToast("Only Main Admin ($MAIN_ADMIN_EMAIL) can modify global feature switches.")
+            return
+        }
+        _uiState.update { it.copy(featureConfig = newConfig) }
+        viewModelScope.launch {
+            val res = firestoreRepo.saveFeatureConfig(newConfig)
+            if (res.isSuccess) {
+                showToast("Live feature settings updated across all 4 panels!")
+            } else {
+                showToast("Failed to update settings: ${res.exceptionOrNull()?.localizedMessage}")
+            }
+        }
+    }
+
+    fun createCoAdmin(name: String, password: String, roleLabel: String = "Co-Admin") {
+        if (!_uiState.value.isMainAdmin) {
+            showToast("Only Main Admin ($MAIN_ADMIN_EMAIL) can create Co-Admins.")
+            return
+        }
+        viewModelScope.launch {
+            val res = firestoreRepo.createCoAdmin(name, password, roleLabel)
+            if (res.isSuccess) {
+                logAudit("Main Admin", "SUPER-ADM", "Created Co-Admin: $name", "Co-Admin")
+                showToast("Co-Admin '$name' saved! They can now log in with their password.")
+            } else {
+                showToast(res.exceptionOrNull()?.localizedMessage ?: "Failed to create Co-Admin")
+            }
+        }
+    }
+
+    fun toggleSuspendCoAdmin(coAdminId: String, suspend: Boolean, name: String) {
+        if (!_uiState.value.isMainAdmin) {
+            showToast("Only Main Admin can suspend or reactivate Co-Admins.")
+            return
+        }
+        viewModelScope.launch {
+            val res = firestoreRepo.updateCoAdminStatus(coAdminId, suspend)
+            if (res.isSuccess) {
+                logAudit("Main Admin", "SUPER-ADM", "${if (suspend) "Suspended" else "Reactivated"} Co-Admin: $name", "Co-Admin")
+                showToast(if (suspend) "Co-Admin '$name' suspended immediately." else "Co-Admin '$name' reactivated.")
+            } else {
+                showToast(res.exceptionOrNull()?.localizedMessage ?: "Status update failed")
+            }
+        }
+    }
+
+    fun resetCoAdminPassword(coAdminId: String, newPassword: String, name: String) {
+        if (!_uiState.value.isMainAdmin) {
+            showToast("Only Main Admin can reset Co-Admin passwords.")
+            return
+        }
+        viewModelScope.launch {
+            val res = firestoreRepo.resetCoAdminPassword(coAdminId, newPassword)
+            if (res.isSuccess) {
+                showToast("Password updated for Co-Admin '$name'.")
+            } else {
+                showToast(res.exceptionOrNull()?.localizedMessage ?: "Password reset failed")
+            }
+        }
+    }
+
+    fun deleteCoAdmin(coAdminId: String, name: String) {
+        if (!_uiState.value.isMainAdmin) {
+            showToast("Only Main Admin can remove Co-Admins.")
+            return
+        }
+        viewModelScope.launch {
+            val res = firestoreRepo.deleteCoAdmin(coAdminId)
+            if (res.isSuccess) {
+                logAudit("Main Admin", "SUPER-ADM", "Removed Co-Admin: $name", "Co-Admin")
+                showToast("Co-Admin '$name' permanently removed.")
+            } else {
+                showToast(res.exceptionOrNull()?.localizedMessage ?: "Delete failed")
+            }
+        }
+    }
+
+    fun loginAsCoAdmin(
+        enteredName: String,
+        enteredPassword: String,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit
+    ) {
+        if (_uiState.value.isMainAdmin) {
+            _uiState.update { it.copy(adminLoggedIn = true, adminSuspendedNotice = null) }
+            onSuccess()
+            return
+        }
+        val cleanName = enteredName.trim()
+        val candidates = if (cleanName.isBlank()) {
+            _uiState.value.coAdmins
+        } else {
+            _uiState.value.coAdmins.filter { it.name.equals(cleanName, ignoreCase = true) }
+        }
+        if (candidates.isEmpty()) {
+            onError(
+                if (_uiState.value.coAdmins.isEmpty()) {
+                    "No Co-Admins have been created yet by Main Admin ($MAIN_ADMIN_EMAIL)."
+                } else {
+                    "Co-Admin '$cleanName' not found. Check spelling or leave name blank to match password."
+                }
+            )
+            return
+        }
+        val matched = candidates.firstOrNull { account ->
+            CoAdminPasswordHasher.verifyPassword(enteredPassword, account.passwordSalt, account.passwordHash)
+        }
+        if (matched == null) {
+            onError("Invalid Co-Admin password. Please check with Main Admin.")
+            return
+        }
+        if (matched.suspended) {
+            onError("Access Denied: Co-Admin '${matched.name}' is currently SUSPENDED by Main Admin.")
+            return
+        }
+        _uiState.update {
+            it.copy(
+                adminLoggedIn = true,
+                activeCoAdminId = matched.id,
+                activeCoAdminName = matched.name,
+                adminSuspendedNotice = null
+            )
+        }
+        logAudit("Co-Admin: ${matched.name}", "CO-ADM", "Logged into Admin Panel", "Auth")
+        showToast("Signed in as Co-Admin: ${matched.name}")
+        onSuccess()
+    }
+
+    // ---- Multi-Panel Live Hospital Chat ----
+    fun sendHospitalChatMessage(
+        channel: ChatChannel,
+        senderName: String,
+        senderRole: String,
+        text: String,
+        pinned: Boolean = false
+    ) {
+        viewModelScope.launch {
+            val res = firestoreRepo.sendChatMessage(
+                channel = channel,
+                senderName = senderName,
+                senderRole = senderRole,
+                text = text,
+                pinned = pinned && _uiState.value.isMainAdmin
+            )
+            res.onFailure { err ->
+                showToast(err.localizedMessage ?: "Failed to send message")
+            }
+        }
+    }
+
+    fun togglePinChatMessage(messageId: String, pinned: Boolean) {
+        if (!_uiState.value.isMainAdmin) return
+        viewModelScope.launch {
+            firestoreRepo.togglePinChatMessage(messageId, pinned)
+        }
+    }
+
+    fun deleteChatMessage(messageId: String) {
+        viewModelScope.launch {
+            val res = firestoreRepo.deleteChatMessage(messageId)
+            if (res.isSuccess) showToast("Message deleted")
+        }
+    }
+
     fun showToast(msg: String) {
         _toastEvents.tryEmit(msg)
     }
 
     fun selectPortal(portal: ActivePortal) {
+        if (_uiState.value.lockedPanel != "ALL" && portal == ActivePortal.HUB) {
+            return
+        }
         _uiState.update { it.copy(activePortal = portal) }
     }
 
     fun toggleDarkMode(enabled: Boolean) {
-        prefs.edit().putBoolean("dark_mode", enabled).apply()
+        onPersistDarkModeLocal(enabled)
         _uiState.update { it.copy(darkMode = enabled) }
+        viewModelScope.launch {
+            firestoreRepo.updateDarkMode(enabled)
+        }
     }
 
     private fun logAudit(user: String, empId: String, action: String, module: String) {
+        val audId = "AUD-${Random.nextInt(1000, 9999)}"
         val entry = AuditLogEntry(
-            id = "AUD-${Random.nextInt(1000, 9999)}",
+            id = audId,
             userName = user,
             employeeId = empId,
             action = action,
@@ -132,6 +612,15 @@ class HmsSuiteViewModel(application: Application) : AndroidViewModel(application
             ipAddress = "10.24.8.${Random.nextInt(10, 99)}"
         )
         _uiState.update { it.copy(auditLogs = listOf(entry) + it.auditLogs) }
+        syncClinicalRecord(
+            recordId = audId,
+            recordType = "AUDIT_LOG",
+            title = action,
+            subtitle = user,
+            department = module,
+            status = "LOGGED",
+            details = "$empId: $action"
+        )
     }
 
     // ---- Auth per Panel ----
@@ -171,14 +660,21 @@ class HmsSuiteViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun loginAdmin(onDone: () -> Unit = {}) {
-        _uiState.update { it.copy(adminLoggedIn = true) }
-        logAudit("Hospital Admin", "ADM-001", "Logged into Admin ERP", "Auth")
-        showToast("Welcome back, Hospital Admin")
+        _uiState.update { it.copy(adminLoggedIn = true, adminSuspendedNotice = null) }
+        val actor = if (_uiState.value.isMainAdmin) "Main Admin ($MAIN_ADMIN_EMAIL)" else (_uiState.value.activeCoAdminName ?: "Hospital Admin")
+        logAudit(actor, if (_uiState.value.isMainAdmin) "SUPER-ADM" else "CO-ADM", "Logged into Admin ERP", "Auth")
+        showToast("Welcome back, $actor")
         onDone()
     }
 
     fun logoutAdmin() {
-        _uiState.update { it.copy(adminLoggedIn = false) }
+        _uiState.update {
+            it.copy(
+                adminLoggedIn = false,
+                activeCoAdminId = null,
+                activeCoAdminName = null
+            )
+        }
         showToast("Signed out of Admin ERP")
     }
 
@@ -224,14 +720,32 @@ class HmsSuiteViewModel(application: Application) : AndroidViewModel(application
                 } else state.opdQueue
             )
         }
-        logAudit(_uiState.value.doctorProfile.fullName, _uiState.value.doctorProfile.doctorId, "Saved EMR Consultation for ${record.patientName}", "OPD EMR")
-        showToast("Consultation saved for ${record.patientName}")
+        syncClinicalRecord(
+            recordId = record.id,
+            recordType = "CONSULTATION",
+            title = "OPD EMR: ${record.primaryDiagnosis}",
+            subtitle = _uiState.value.doctorProfile.fullName,
+            patientName = record.patientName,
+            department = _uiState.value.doctorProfile.department,
+            status = "COMPLETED",
+            details = "${record.symptoms} | Plan: ${record.treatmentPlan}"
+        )
+        showToast("Consultation synced to Cloud for ${record.patientName}")
     }
 
     fun savePrescription(rx: DoctorPrescriptionRecord) {
         _uiState.update { it.copy(doctorPrescriptions = listOf(rx) + it.doctorPrescriptions) }
-        logAudit(_uiState.value.doctorProfile.fullName, _uiState.value.doctorProfile.doctorId, "Issued E-Prescription ${rx.id}", "E-Prescription")
-        showToast("E-Prescription ${rx.id} saved!")
+        syncClinicalRecord(
+            recordId = rx.id,
+            recordType = "PRESCRIPTION",
+            title = "E-Prescription ${rx.id}: ${rx.diagnosis}",
+            subtitle = _uiState.value.doctorProfile.fullName,
+            patientName = rx.patientName,
+            department = _uiState.value.doctorProfile.department,
+            status = "ISSUED",
+            details = rx.medicines.joinToString("; ") { "${it.name} ${it.dosage} (${it.duration})" }
+        )
+        showToast("E-Prescription ${rx.id} synced to Cloud!")
     }
 
     fun updateTreatmentPlan(admissionId: String, diagnosis: String, goals: String, diet: String, monitoring: String) {
@@ -257,8 +771,17 @@ class HmsSuiteViewModel(application: Application) : AndroidViewModel(application
                 }
             )
         }
-        logAudit(note.author, _uiState.value.doctorProfile.doctorId, "Added Progress Note for ${note.patientName}", "Progress Notes")
-        showToast("Progress note saved")
+        syncClinicalRecord(
+            recordId = note.id,
+            recordType = "PROGRESS_NOTE",
+            title = "Progress Note: ${note.patientName}",
+            subtitle = note.author,
+            patientName = note.patientName,
+            department = "IPD",
+            status = note.condition.name,
+            details = "${note.observations} | ${note.nextPlan}"
+        )
+        showToast("Progress note synced to Cloud")
     }
 
     fun markRoundCompleted(admissionId: String) {
@@ -274,8 +797,18 @@ class HmsSuiteViewModel(application: Application) : AndroidViewModel(application
 
     fun submitLabOrder(order: LabOrderItem) {
         _uiState.update { it.copy(labOrders = listOf(order) + it.labOrders) }
-        logAudit(order.doctorName, _uiState.value.doctorProfile.doctorId, "Ordered ${order.testName} for ${order.patientName}", "Lab Orders")
-        showToast("Lab order ${order.id} submitted")
+        syncClinicalRecord(
+            recordId = order.id,
+            recordType = "LAB_ORDER",
+            title = "Lab Order: ${order.testName}",
+            subtitle = order.doctorName,
+            patientName = order.patientName,
+            department = "Laboratory",
+            status = order.status,
+            priority = order.priority.name,
+            details = order.notes
+        )
+        showToast("Lab order ${order.id} synced to Cloud")
     }
 
     fun reviewLabReport(orderId: String, remarks: String) {
@@ -302,8 +835,18 @@ class HmsSuiteViewModel(application: Application) : AndroidViewModel(application
 
     fun addNurseInstruction(item: NurseInstructionItem) {
         _uiState.update { it.copy(nurseInstructions = listOf(item) + it.nurseInstructions) }
-        logAudit(item.doctorName, _uiState.value.doctorProfile.doctorId, "Sent Nurse Instruction (${item.category})", "Nurse Instructions")
-        showToast("Instruction sent to nursing station")
+        syncClinicalRecord(
+            recordId = item.id,
+            recordType = "NURSE_ORDER",
+            title = "Nurse Order (${item.category})",
+            subtitle = item.doctorName,
+            patientName = item.patientName,
+            department = "Nursing Station",
+            status = item.status,
+            priority = item.priority.name,
+            details = item.details
+        )
+        showToast("Instruction synced to nursing station")
     }
 
     fun updateNurseInstructionStatus(id: String, status: String, note: String = "") {
@@ -331,7 +874,16 @@ class HmsSuiteViewModel(application: Application) : AndroidViewModel(application
     fun submitLeaveRequest(staffName: String, role: String, type: String, start: String, end: String, reason: String) {
         val req = LeaveRequestItem("LV-${Random.nextInt(500, 999)}", staffName, role, type, start, end, reason, "Pending")
         _uiState.update { it.copy(leaveRequests = listOf(req) + it.leaveRequests) }
-        showToast("Leave request ${req.id} submitted")
+        syncClinicalRecord(
+            recordId = req.id,
+            recordType = "LEAVE_REQUEST",
+            title = "Leave: $staffName ($type)",
+            subtitle = role,
+            department = "HR",
+            status = "Pending",
+            details = "$start to $end — $reason"
+        )
+        showToast("Leave request ${req.id} synced to Cloud")
     }
 
     fun saveDischargeSummaryText(summary: String) {
@@ -354,6 +906,17 @@ class HmsSuiteViewModel(application: Application) : AndroidViewModel(application
 
     fun recordVitals(reading: PatientVitalReading) {
         _uiState.update { it.copy(vitalsReadings = listOf(reading) + it.vitalsReadings) }
+        syncClinicalRecord(
+            recordId = reading.id,
+            recordType = "VITALS",
+            title = "Vitals: BP ${reading.bpSystolic}/${reading.bpDiastolic}, SpO2 ${reading.spo2}%",
+            subtitle = reading.recordedBy,
+            patientName = reading.patientName,
+            department = "Nursing Vitals",
+            status = if (reading.isAbnormal) "ABNORMAL" else "NORMAL",
+            priority = if (reading.isAbnormal) "URGENT" else "NORMAL",
+            details = "Pulse ${reading.pulse} bpm, Temp ${reading.tempF}F, Sugar ${reading.bloodSugar} mg/dL"
+        )
         if (reading.isAbnormal) {
             val alert = EmergencyAlertItem(
                 id = "EA-${Random.nextInt(910, 999)}",
@@ -366,9 +929,9 @@ class HmsSuiteViewModel(application: Application) : AndroidViewModel(application
                 status = "Active"
             )
             _uiState.update { it.copy(emergencyAlerts = listOf(alert) + it.emergencyAlerts) }
-            showToast("Vitals saved — Abnormal threshold alert triggered!")
+            showToast("Vitals synced — Abnormal threshold alert triggered!")
         } else {
-            showToast("Vitals recorded for ${reading.patientName}")
+            showToast("Vitals synced to Cloud for ${reading.patientName}")
         }
     }
 
@@ -385,7 +948,17 @@ class HmsSuiteViewModel(application: Application) : AndroidViewModel(application
 
     fun addNursingNote(note: NursingNoteItem) {
         _uiState.update { it.copy(nursingNotes = listOf(note) + it.nursingNotes) }
-        showToast("Nursing note submitted")
+        syncClinicalRecord(
+            recordId = note.id,
+            recordType = "NURSING_NOTE",
+            title = "Nursing Note (${note.condition.label})",
+            subtitle = note.author,
+            patientName = note.patientName,
+            department = "Nursing",
+            status = "RECORDED",
+            details = "${note.observations} | Care: ${note.careProvided}"
+        )
+        showToast("Nursing note synced to Cloud")
     }
 
     fun toggleCareChecklist(taskId: String) {
@@ -425,13 +998,29 @@ class HmsSuiteViewModel(application: Application) : AndroidViewModel(application
                 }
             )
         }
+        syncClinicalRecord(
+            recordId = "BED-${bedId}-${System.currentTimeMillis() % 10000}",
+            recordType = "BED_UPDATE",
+            title = "Bed $bedId marked ${status.label}",
+            department = "Ward Management",
+            status = status.name
+        )
         showToast("Bed updated to ${status.label}")
     }
 
     fun submitTransferRequest(patientName: String, fromLoc: String, toLoc: String, reason: String) {
         val req = TransferRequestItem("TRF-${Random.nextInt(210, 999)}", patientName, fromLoc, toLoc, reason, true, "Pending Confirmation")
         _uiState.update { it.copy(transferRequests = listOf(req) + it.transferRequests) }
-        showToast("Transfer request ${req.id} submitted")
+        syncClinicalRecord(
+            recordId = req.id,
+            recordType = "TRANSFER",
+            title = "Transfer: $fromLoc -> $toLoc",
+            patientName = patientName,
+            department = "IPD Transfer",
+            status = "Pending",
+            details = reason
+        )
+        showToast("Transfer request ${req.id} synced to Cloud")
     }
 
     fun confirmTransfer(transferId: String) {
@@ -556,7 +1145,16 @@ class HmsSuiteViewModel(application: Application) : AndroidViewModel(application
             nextReview = "Today, 06:00 PM"
         )
         _uiState.update { it.copy(ipdCases = listOf(caseItem) + it.ipdCases) }
-        logAudit("Hospital Admin", "ADM-001", "Admitted $patientName ($admId)", "IPD")
+        syncClinicalRecord(
+            recordId = admId,
+            recordType = "PATIENT_ADMISSION",
+            title = "IPD Admission: $patientName ($ward • $bed)",
+            subtitle = doctorName,
+            patientName = patientName,
+            department = ward,
+            status = "ADMITTED",
+            details = diagnosis
+        )
         showToast("Admitted $patientName — ID: $admId")
     }
 
@@ -584,6 +1182,15 @@ class HmsSuiteViewModel(application: Application) : AndroidViewModel(application
         val empId = "EMP-${Random.nextInt(400, 999)}"
         val m = StaffMemberItem(empId, name.trim(), designation, department, "Certified", ward, shift, mobile, "26 Nov 2026", "Present", "09:00 AM", "—")
         _uiState.update { it.copy(staffDirectory = listOf(m) + it.staffDirectory) }
+        syncClinicalRecord(
+            recordId = empId,
+            recordType = "STAFF_ENTRY",
+            title = "Added Staff: $name ($designation)",
+            subtitle = department,
+            department = department,
+            status = "ACTIVE",
+            details = "Ward $ward • Shift $shift"
+        )
         showToast("Added $name ($empId)")
     }
 
@@ -640,10 +1247,20 @@ class HmsSuiteViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun addHospitalExpense(title: String, category: String, amountInr: Int, method: String, desc: String) {
-        val exp = ExpenseEntry("EXP-${Random.nextInt(10, 99)}", title.trim(), category, amountInr, "26 Nov 2026", method, desc)
+        val expId = "EXP-${Random.nextInt(100, 999)}"
+        val exp = ExpenseEntry(expId, title.trim(), category, amountInr, "26 Nov 2026", method, desc)
         _uiState.update { it.copy(expenses = listOf(exp) + it.expenses) }
-        logAudit("Hospital Admin", "ADM-001", "Logged Expense ₹$amountInr ($category)", "Expenses")
-        showToast("Expense logged")
+        syncClinicalRecord(
+            recordId = expId,
+            recordType = "EXPENSE",
+            title = "Expense: ${title.trim()}",
+            subtitle = category,
+            department = "Finance",
+            status = "RECORDED",
+            details = "$method — $desc",
+            amountInr = amountInr
+        )
+        showToast("Expense synced to Cloud")
     }
 
     fun recordAdminPayment(invoiceId: String, method: PaymentMethod) {
@@ -653,15 +1270,18 @@ class HmsSuiteViewModel(application: Application) : AndroidViewModel(application
             showToast("Invoice already paid")
             return
         }
-        val txn = PaymentRecord("TXN-ADM-${Random.nextInt(100000, 999999)}", inv.invoiceId, inv.title, due, method, "26 Nov 2026, Just now", "Success")
+        val txn = PaymentRecord("TXN-ADM-${Random.nextInt(100000, 999999)}", inv.invoiceId, inv.title, due, method, "26 Nov 2026, Just now", "SUCCESS")
         _uiState.update { state ->
             state.copy(
                 invoices = state.invoices.map { if (it.invoiceId == invoiceId) it.copy(paidAmountInr = it.totalAmountInr) else it },
                 payments = listOf(txn) + state.payments
             )
         }
+        viewModelScope.launch {
+            firestoreRepo.recordPayment(txn)
+        }
         logAudit("Hospital Admin", "ADM-001", "Recorded ₹$due for $invoiceId", "Billing")
-        showToast("Payment ₹$due recorded")
+        showToast("Payment ₹$due synced to Cloud")
     }
 
     fun togglePermission(roleName: String, perm: String) {

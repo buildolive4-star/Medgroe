@@ -488,7 +488,13 @@ fun AdminHospitalSettingsScreen(
                 Spacer(modifier = Modifier.height(6.dp))
                 OutlinedTextField(value = reg, onValueChange = { reg = it }, label = { Text("NABH / Registration No") }, modifier = Modifier.fillMaxWidth())
                 Spacer(modifier = Modifier.height(6.dp))
-                OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("Hospital Address") }, modifier = Modifier.fillMaxWidth())
+                AutoFetchAddressField(
+                    value = address,
+                    onValueChange = { address = it },
+                    label = "Hospital Address",
+                    enabledByAdmin = uiState.featureConfig.gpsAutofetchEnabled,
+                    tagPrefix = "admin_hospital_address"
+                )
                 Spacer(modifier = Modifier.height(6.dp))
                 OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("Contact Number") }, modifier = Modifier.fillMaxWidth())
                 Spacer(modifier = Modifier.height(6.dp))
@@ -501,7 +507,9 @@ fun AdminHospitalSettingsScreen(
                 Spacer(modifier = Modifier.height(12.dp))
                 Button(onClick = { onSaveConfig(HospitalConfig(name, reg, address, phone, email, timing, "INR (₹)", gst)) }, modifier = Modifier.fillMaxWidth()) { Text("Save Hospital Settings") }
             }
-            OutlinedButton(onClick = onSwitchPortal, modifier = Modifier.fillMaxWidth()) { Text("Switch Hospital Portal (4-Panel Hub)") }
+            if (uiState.lockedPanel == "ALL") {
+                OutlinedButton(onClick = onSwitchPortal, modifier = Modifier.fillMaxWidth()) { Text("Switch Hospital Portal (4-Panel Hub)") }
+            }
             Button(onClick = onLogout, colors = ButtonDefaults.buttonColors(containerColor = MediDanger), modifier = Modifier.fillMaxWidth()) { Text("Sign Out Admin ERP") }
         }
     }

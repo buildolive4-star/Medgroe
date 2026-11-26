@@ -492,11 +492,13 @@ private fun SettingToggleRow(
 @Composable
 fun EmergencyServicesScreen(
     uiState: MediCareUiState,
+    gpsEnabled: Boolean = true,
     onBack: () -> Unit,
     onRequestAmbulance: (String) -> Unit
 ) {
     val context = LocalContext.current
     val p = uiState.patientProfile
+    var pickupAddress by remember(p.address) { mutableStateOf(p.address) }
     var showAmbulanceDialog by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -580,6 +582,24 @@ fun EmergencyServicesScreen(
             }
 
             MediCareCard(modifier = Modifier.fillMaxWidth()) {
+                Text("Live GPS Ambulance Pickup Location", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    "Auto-fetch your live GPS coordinates and street address for rapid ALS ambulance dispatch.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                AutoFetchAddressField(
+                    value = pickupAddress,
+                    onValueChange = { pickupAddress = it },
+                    label = "Ambulance Pickup Address",
+                    enabledByAdmin = gpsEnabled,
+                    tagPrefix = "emergency_pickup_address"
+                )
+            }
+
+            MediCareCard(modifier = Modifier.fillMaxWidth()) {
                 Text("Emergency Department Details", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Spacer(modifier = Modifier.height(8.dp))
                 KeyValueRow("Hospital", "MediCare Multi-Speciality Hospital")
@@ -603,7 +623,7 @@ fun EmergencyServicesScreen(
                 KeyValueRow("Known Allergies", p.allergies, valueColor = MediDanger, boldValue = true)
                 KeyValueRow("Emergency Contact", p.emergencyContactName)
                 KeyValueRow("Contact Mobile", p.emergencyContactPhone, boldValue = true)
-                KeyValueRow("Pickup Address", p.address)
+                KeyValueRow("Pickup Address", pickupAddress)
             }
         }
     }
@@ -611,13 +631,13 @@ fun EmergencyServicesScreen(
     if (showAmbulanceDialog) {
         ConfirmActionDialog(
             title = "Request Emergency Ambulance?",
-            message = "Dispatch a MediCare ALS Cardiac Ambulance to:\n${p.address}\n\n(Prototype Demo Simulation)",
+            message = "Dispatch a MediCare ALS Cardiac Ambulance to:\n$pickupAddress\n\nLive alert will notify the Nurse & Admin Emergency Desk immediately.",
             confirmLabel = "Dispatch Now",
             isDestructive = true,
             onDismiss = { showAmbulanceDialog = false },
             onConfirm = {
                 showAmbulanceDialog = false
-                onRequestAmbulance(p.address)
+                onRequestAmbulance(pickupAddress)
             }
         )
     }

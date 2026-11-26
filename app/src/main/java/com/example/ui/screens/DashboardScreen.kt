@@ -36,8 +36,11 @@ import com.example.viewmodel.MediCareUiState
 @Composable
 fun PatientDashboardScreen(
     uiState: MediCareUiState,
+    noticeBanner: String = "",
+    chatEnabled: Boolean = true,
     onOpenDrawer: (() -> Unit)?,
     onOpenNotifications: () -> Unit,
+    onOpenLiveChat: () -> Unit = {},
     onOpenProfile: () -> Unit,
     onBookDoctor: () -> Unit,
     onOpenOpdToken: (String) -> Unit,
@@ -107,6 +110,18 @@ fun PatientDashboardScreen(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (chatEnabled) {
+                        IconButton(
+                            onClick = onOpenLiveChat,
+                            modifier = Modifier.testTag("dashboard_live_chat_icon")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Forum,
+                                contentDescription = "Live Hospital Chat",
+                                tint = MediTeal
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = onOpenEmergency,
                         modifier = Modifier.testTag("dashboard_emergency_icon")
@@ -146,6 +161,12 @@ fun PatientDashboardScreen(
                         }
                     }
                 }
+            }
+        }
+
+        if (noticeBanner.isNotBlank()) {
+            item {
+                AdminBroadcastBanner(noticeText = noticeBanner)
             }
         }
 
@@ -471,14 +492,17 @@ fun PatientDashboardScreen(
         item {
             SectionHeader(title = "Hospital Services")
             Spacer(modifier = Modifier.height(8.dp))
-            val services = listOf(
-                Triple("OPD Clinic", Icons.Filled.MedicalInformation, onBookDoctor),
-                Triple("IPD Care", Icons.Filled.Hotel, onOpenIpdDashboard),
-                Triple("Laboratory", Icons.Filled.Biotech, onOpenLabReports),
-                Triple("Pharmacy", Icons.Filled.LocalPharmacy, onPharmacyHint),
-                Triple("Billing", Icons.Filled.ReceiptLong, onOpenBilling),
-                Triple("Emergency", Icons.Filled.LocalShipping, onOpenEmergency)
-            )
+            val services = buildList {
+                if (chatEnabled) {
+                    add(Triple("Live Chat", Icons.Filled.Forum, onOpenLiveChat))
+                }
+                add(Triple("OPD Clinic", Icons.Filled.MedicalInformation, onBookDoctor))
+                add(Triple("IPD Care", Icons.Filled.Hotel, onOpenIpdDashboard))
+                add(Triple("Laboratory", Icons.Filled.Biotech, onOpenLabReports))
+                add(Triple("Pharmacy", Icons.Filled.LocalPharmacy, onPharmacyHint))
+                add(Triple("Billing", Icons.Filled.ReceiptLong, onOpenBilling))
+                add(Triple("Emergency", Icons.Filled.LocalShipping, onOpenEmergency))
+            }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(services) { (label, icon, action) ->
                     val isEmergency = label == "Emergency"

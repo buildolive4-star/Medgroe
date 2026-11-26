@@ -184,6 +184,7 @@ private fun ProfileMenuRow(
 @Composable
 fun EditProfileScreen(
     profile: PatientProfile,
+    gpsEnabled: Boolean = true,
     onBack: () -> Unit,
     onSaveProfile: (PatientProfile) -> Unit
 ) {
@@ -227,7 +228,13 @@ fun EditProfileScreen(
                 Spacer(modifier = Modifier.height(10.dp))
                 OutlinedTextField(value = allergies, onValueChange = { allergies = it }, label = { Text("Known Allergies") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp))
                 Spacer(modifier = Modifier.height(10.dp))
-                OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("Address") }, minLines = 2, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp))
+                AutoFetchAddressField(
+                    value = address,
+                    onValueChange = { address = it },
+                    label = "Residential Address",
+                    enabledByAdmin = gpsEnabled,
+                    tagPrefix = "patient_edit_address"
+                )
                 Spacer(modifier = Modifier.height(10.dp))
                 OutlinedTextField(value = emergencyName, onValueChange = { emergencyName = it }, label = { Text("Emergency Contact Name") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp))
                 Spacer(modifier = Modifier.height(10.dp))

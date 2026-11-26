@@ -8,6 +8,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -24,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.ActivePortal
+import com.example.ui.components.AdminBroadcastBanner
 import com.example.ui.components.MediCareCard
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.*
@@ -34,7 +36,10 @@ import com.example.viewmodel.MediCareUiState
 fun PortalHubScreen(
     patientState: MediCareUiState,
     suiteState: HmsSuiteUiState,
-    onSelectPortal: (ActivePortal) -> Unit
+    userDisplayName: String = "",
+    userEmail: String = "",
+    onSelectPortal: (ActivePortal) -> Unit,
+    onSignOut: () -> Unit = {}
 ) {
     Column(
         modifier = Modifier
@@ -47,7 +52,7 @@ fun PortalHubScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(220.dp)
+                .height(236.dp)
         ) {
             Image(
                 painter = painterResource(id = R.drawable.img_hero_healthcare_1795682686498),
@@ -74,36 +79,77 @@ fun PortalHubScreen(
                     .padding(horizontal = 22.dp, vertical = 18.dp),
                 verticalArrangement = Arrangement.Center
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Image(
-                        painter = painterResource(id = R.drawable.ic_medicare_logo_1795682684632),
-                        contentDescription = "MediCare Logo",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(52.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                    )
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Column {
-                        Text(
-                            text = "MediCare HMS",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_medicare_logo_1795682684632),
+                            contentDescription = "MediCare Logo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(50.dp)
+                                .clip(RoundedCornerShape(14.dp))
                         )
-                        Text(
-                            text = "Complete 4-Panel Hospital Prototype",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White.copy(alpha = 0.9f)
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "MediCare HMS",
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = userDisplayName.ifBlank { "Live Cloud Hospital Suite" },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White.copy(alpha = 0.92f)
+                            )
+                        }
+                    }
+                    FilledTonalButton(
+                        onClick = onSignOut,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = Color.White.copy(alpha = 0.2f),
+                            contentColor = Color.White
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.testTag("hub_sign_out_button")
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.Logout,
+                            contentDescription = "Sign out",
+                            modifier = Modifier.size(16.dp)
                         )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Sign Out", style = MaterialTheme.typography.labelMedium)
                     }
                 }
                 Spacer(modifier = Modifier.height(14.dp))
-                StatusPill(
-                    text = "Patient • Doctor • Nurse/Staff • Admin ERP",
-                    containerColor = Color.White.copy(alpha = 0.2f),
-                    contentColor = Color.White
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (suiteState.isMainAdmin) {
+                        StatusPill(
+                            text = "MAIN SUPER ADMIN",
+                            containerColor = AdminGold,
+                            contentColor = Color.White
+                        )
+                    } else {
+                        StatusPill(
+                            text = "Firebase Live Sync Active",
+                            containerColor = Color.White.copy(alpha = 0.22f),
+                            contentColor = Color.White
+                        )
+                    }
+                    if (userEmail.isNotBlank()) {
+                        StatusPill(
+                            text = userEmail,
+                            containerColor = Color.White.copy(alpha = 0.14f),
+                            contentColor = Color.White
+                        )
+                    }
+                }
             }
         }
 
@@ -116,46 +162,77 @@ fun PortalHubScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            val syncErr = patientState.cloudSyncError ?: suiteState.cloudSyncError
+            if (syncErr != null) {
+                Surface(
+                    color = MediWarningBg,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Filled.CloudOff, contentDescription = null, tint = MediWarning)
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "Cloud sync notice: $syncErr",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MediNavy
+                        )
+                    }
+                }
+            }
+
+            val cfg = suiteState.featureConfig
+            if (cfg.hospitalNoticeBanner.isNotBlank()) {
+                AdminBroadcastBanner(noticeText = cfg.hospitalNoticeBanner)
+            }
+
             PortalCard(
                 title = "Patient Panel",
-                subtitle = "Book doctors, OPD tokens, medical records, lab reports, IPD tracking & billing",
-                badge = "35 Screens • ${patientState.appointments.size} Visits",
+                subtitle = "Book doctors, OPD tokens, medical records, live chat, GPS ambulance & billing",
+                badge = if (cfg.patientPanelEnabled) "LIVE • ${patientState.appointments.size} Visits" else "PAUSED BY ADMIN",
                 icon = Icons.Filled.Person,
-                accentColor = MediTeal,
-                accentBg = MediTealSoft,
+                accentColor = if (cfg.patientPanelEnabled) MediTeal else MediWarning,
+                accentBg = if (cfg.patientPanelEnabled) MediTealSoft else MediWarningBg,
                 tag = "portal_patient_card",
                 onClick = { onSelectPortal(ActivePortal.PATIENT) }
             )
 
             PortalCard(
-                title = "Doctor Panel",
-                subtitle = "OPD queue, EMR consultation, e-prescription builder, IPD rounds & lab review",
-                badge = "28 Screens • ${suiteState.opdQueue.count { it.isToday }} Today OPD",
+                title = "Doctor Clinical Suite",
+                subtitle = "Executive Sapphire-Emerald EMR, Live OPD queue, E-Rx builder, IPD rounds & chat",
+                badge = if (cfg.doctorPanelEnabled) "EXECUTIVE EMR • ${suiteState.opdQueue.count { it.isToday }} OPD" else "PAUSED BY ADMIN",
                 icon = Icons.Filled.MedicalServices,
-                accentColor = MediInfo,
-                accentBg = MediInfoBg,
+                accentColor = if (cfg.doctorPanelEnabled) DocSapphireDeep else MediWarning,
+                accentBg = if (cfg.doctorPanelEnabled) DocSurfaceTint else MediWarningBg,
                 tag = "portal_doctor_card",
                 onClick = { onSelectPortal(ActivePortal.DOCTOR) }
             )
 
             PortalCard(
                 title = "Nurse & Hospital Staff Panel",
-                subtitle = "Vitals entry, medication MAR, doctor instructions, visual bed map & Head Nurse roster",
-                badge = "29+ Screens • 3 Staff Roles",
+                subtitle = "Vitals entry, medication MAR, doctor instructions, bed map, Head Nurse & team chat",
+                badge = if (cfg.staffPanelEnabled) "LIVE • 3 Staff Roles" else "PAUSED BY ADMIN",
                 icon = Icons.Filled.HealthAndSafety,
-                accentColor = MediSuccess,
-                accentBg = MediSuccessBg,
+                accentColor = if (cfg.staffPanelEnabled) MediSuccess else MediWarning,
+                accentBg = if (cfg.staffPanelEnabled) MediSuccessBg else MediWarningBg,
                 tag = "portal_staff_card",
                 onClick = { onSelectPortal(ActivePortal.STAFF) }
             )
 
             PortalCard(
-                title = "Hospital Admin ERP Panel",
-                subtitle = "Full hospital control: patients, doctors, wards, billing, pharmacy, lab, HR, payroll & RBAC",
-                badge = "30 Screens • ${suiteState.departments.size} Departments",
+                title = if (suiteState.isMainAdmin) "Main Super Admin Control" else "Hospital Admin / Co-Admin Panel",
+                subtitle = if (suiteState.isMainAdmin) {
+                    "Master feature switches, Co-Admin Manager (${suiteState.coAdmins.size}), broadcast & full ERP"
+                } else {
+                    "Unlock with Co-Admin Password created by Main Admin • Full Hospital ERP & Live Chat"
+                },
+                badge = if (suiteState.isMainAdmin) "MASTER CONTROL • ${suiteState.coAdmins.size} Co-Admins" else "CO-ADMIN / ERP",
                 icon = Icons.Filled.AdminPanelSettings,
-                accentColor = MediWarning,
-                accentBg = MediWarningBg,
+                accentColor = AdminGold,
+                accentBg = AdminGoldSoft,
                 tag = "portal_admin_card",
                 onClick = { onSelectPortal(ActivePortal.ADMIN) }
             )
@@ -169,10 +246,10 @@ fun PortalHubScreen(
                     modifier = Modifier.padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Filled.Info, contentDescription = null, tint = MediTeal)
+                    Icon(Icons.Filled.CloudDone, contentDescription = null, tint = MediTeal)
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "Prototype Testing Mode: All 4 panels run locally with Indian hospital demo data (₹ INR) and zero Google Sign-In required. You can switch panels anytime from the menu.",
+                        text = "Connected to Firebase Firestore: Appointments, patient profile, family members, documents, payments, clinical EMR notes, vitals, and admin audit logs sync automatically.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MediTealDark
                     )

@@ -23,6 +23,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.R
+import com.example.data.firebase.ChatChannel
+import com.example.data.firebase.MAIN_ADMIN_EMAIL
+import com.example.ui.components.HospitalChatScreen
 import com.example.ui.components.MediCareCard
 import com.example.ui.components.MediCareTopBar
 import com.example.ui.components.StatusPill
@@ -36,6 +39,9 @@ import kotlinx.coroutines.launch
 object AdminRoutes {
     const val LOGIN = "adm_login"
     const val DASHBOARD = "adm_dashboard"
+    const val FEATURE_CONTROL = "adm_feature_control"
+    const val CO_ADMINS = "adm_co_admins"
+    const val CHAT = "adm_chat"
     const val PATIENTS = "adm_patients"
     const val DOCTORS = "adm_doctors"
     const val NURSES = "adm_nurses"
@@ -81,9 +87,21 @@ fun AdminPanelHost(
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
 
+    // If Main Admin suspends or removes a logged-in Co-Admin in real time, evict immediately!
+    LaunchedEffect(uiState.adminLoggedIn, currentRoute) {
+        if (!uiState.adminLoggedIn && currentRoute != null && currentRoute != AdminRoutes.LOGIN) {
+            navController.navigate(AdminRoutes.LOGIN) {
+                popUpTo(0) { inclusive = true }
+            }
+        }
+    }
+
     val sidebarItems = remember {
         listOf(
             AdminNavItem("Dashboard", AdminRoutes.DASHBOARD, Icons.Outlined.Dashboard),
+            AdminNavItem("Master Feature Control", AdminRoutes.FEATURE_CONTROL, Icons.Outlined.Tune),
+            AdminNavItem("Co-Admin Manager", AdminRoutes.CO_ADMINS, Icons.Outlined.ManageAccounts),
+            AdminNavItem("Live Hospital Chat", AdminRoutes.CHAT, Icons.Outlined.Forum),
             AdminNavItem("Patients", AdminRoutes.PATIENTS, Icons.Outlined.People),
             AdminNavItem("Doctors", AdminRoutes.DOCTORS, Icons.Outlined.MedicalServices),
             AdminNavItem("Nurses", AdminRoutes.NURSES, Icons.Outlined.HealthAndSafety),
@@ -149,11 +167,23 @@ fun AdminPanelHost(
                     modifier = Modifier.padding(innerPadding).fillMaxSize()
                 ) {
                     composable(AdminRoutes.LOGIN) {
-                        AdminLoginScreen(
-                            onLogin = {
+                        AdminCoAdminLoginScreen(
+                            uiState = uiState,
+                            showSwitchPortal = uiState.lockedPanel == "ALL",
+                            onMainAdminEnter = {
                                 viewModel.loginAdmin {
                                     navController.navigate(AdminRoutes.DASHBOARD) { popUpTo(AdminRoutes.LOGIN) { inclusive = true } }
                                 }
+                            },
+                            onCoAdminLogin = { name, pwd, onErr ->
+                                viewModel.loginAsCoAdmin(
+                                    enteredName = name,
+                                    enteredPassword = pwd,
+                                    onSuccess = {
+                                        navController.navigate(AdminRoutes.DASHBOARD) { popUpTo(AdminRoutes.LOGIN) { inclusive = true } }
+                                    },
+                                    onError = onErr
+                                )
                             },
                             onSwitchPortal = onSwitchPortal
                         )
@@ -163,6 +193,42 @@ fun AdminPanelHost(
                             uiState = uiState,
                             onOpenDrawer = if (isWide) null else ({ scope.launch { drawerState.open() } }),
                             onNavigate = { navController.navigate(it) { launchSingleTop = true } }
+                        )
+                    }
+                    composable(AdminRoutes.FEATURE_CONTROL) {
+                        AdminFeatureControlScreen(
+                            uiState = uiState,
+                            onBack = { navController.popBackStack() },
+                            onSaveFeatureConfig = { viewModel.updateFeatureConfig(it) }
+                        )
+                    }
+                    composable(AdminRoutes.CO_ADMINS) {
+                        AdminCoAdminManagerScreen(
+                            uiState = uiState,
+                            onBack = { navController.popBackStack() },
+                            onCreateCoAdmin = { n, p, r -> viewModel.createCoAdmin(n, p, r) },
+                            onToggleSuspend = { id, susp, n -> viewModel.toggleSuspendCoAdmin(id, susp, n) },
+                            onResetPassword = { id, pwd, n -> viewModel.resetCoAdminPassword(id, pwd, n) },
+                            onDeleteCoAdmin = { id, n -> viewModel.deleteCoAdmin(id, n) }
+                        )
+                    }
+                    composable(AdminRoutes.CHAT) {
+                        val senderRole = if (uiState.isMainAdmin) "MAIN_ADMIN" else "CO_ADMIN"
+                        val senderName = if (uiState.isMainAdmin) "Main Admin" else (uiState.activeCoAdminName ?: "Co-Admin")
+                        HospitalChatScreen(
+                            messages = uiState.chatMessages,
+                            currentUid = uiState.signedInUserId,
+                            senderDisplayName = senderName,
+                            senderRole = senderRole,
+                            isMainAdmin = uiState.isMainAdmin,
+                            chatEnabled = uiState.featureConfig.liveChatEnabled,
+                            initialChannel = ChatChannel.ADMIN_DESK,
+                            onBack = { navController.popBackStack() },
+                            onSendMessage = { ch, txt, pin ->
+                                viewModel.sendHospitalChatMessage(ch, senderName, senderRole, txt, pin)
+                            },
+                            onTogglePin = { id, pin -> viewModel.togglePinChatMessage(id, pin) },
+                            onDeleteMessage = { id -> viewModel.deleteChatMessage(id) }
                         )
                     }
                     composable(AdminRoutes.PATIENTS) {
@@ -299,14 +365,24 @@ fun AdminPanelHost(
                     Image(painter = painterResource(id = R.drawable.ic_medicare_logo_1795682684632), contentDescription = "Logo", contentScale = ContentScale.Crop, modifier = Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)))
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
-                        Text("MediCare Admin", style = MaterialTheme.typography.titleMedium, color = MediTeal, fontWeight = FontWeight.Bold)
-                        Text("Hospital ERP Suite", style = MaterialTheme.typography.labelSmall)
+                        Text(
+                            text = if (uiState.isMainAdmin) "Main Super Admin" else (uiState.activeCoAdminName ?: "MediCare Admin"),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MediTeal,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (uiState.isMainAdmin) MAIN_ADMIN_EMAIL else "Co-Admin ERP Access",
+                            style = MaterialTheme.typography.labelSmall
+                        )
                     }
                 }
-                OutlinedButton(onClick = onSwitchPortal, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), shape = RoundedCornerShape(10.dp)) {
-                    Icon(Icons.Default.SwapHoriz, null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Switch Hospital Portal")
+                if (uiState.lockedPanel == "ALL") {
+                    OutlinedButton(onClick = onSwitchPortal, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), shape = RoundedCornerShape(10.dp)) {
+                        Icon(Icons.Default.SwapHoriz, null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Switch Hospital Portal")
+                    }
                 }
                 HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
                 sidebarItems.forEach { item ->

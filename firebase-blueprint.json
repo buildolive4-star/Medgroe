@@ -1,0 +1,55 @@
+{
+  "appName": "MediCare HMS Multi-Panel Suite",
+  "mainAdminEmail": "buildolive4@gmail.com",
+  "databaseId": "ai-studio-android-medicare-ec8285d4-fc3d-438c-ab2a-3d36785e2489",
+  "entities": {
+    "HospitalFeatureConfig": {
+      "path": "/hospital_system/control_config",
+      "description": "Global real-time feature flags and broadcast notice controlled exclusively by Main Admin buildolive4@gmail.com",
+      "requiredFields": ["updatedByEmail", "updatedAt"]
+    },
+    "CoAdminAccount": {
+      "path": "/co_admins/{coAdminId}",
+      "description": "Co-Admin records with PBKDF2 salted password hash and ACTIVE/SUSPENDED status managed only by Main Admin",
+      "requiredFields": ["name", "roleLabel", "status", "passwordSalt", "passwordHash", "createdByEmail", "createdAt", "updatedAt"]
+    },
+    "HospitalChatMessage": {
+      "path": "/hospital_chat/{messageId}",
+      "description": "Real-time multi-panel hospital chat across Patient, Doctor, Nurse/Staff, and Admin channels",
+      "requiredFields": ["channel", "senderUid", "senderName", "senderRole", "text", "createdAt"]
+    },
+    "HospitalSyncEvent": {
+      "path": "/hospital_sync/{recordId}",
+      "description": "Cross-panel real-time operational sync events linking Patient bookings, Doctor EMR, Nurse vitals/beds, and Admin ERP",
+      "requiredFields": ["eventType", "title", "status", "authorUid", "authorName", "authorRole", "createdAt", "updatedAt"]
+    },
+    "UserProfile": {
+      "path": "/users/{userId}",
+      "requiredFields": ["patientId", "fullName", "email", "createdAt", "updatedAt"]
+    },
+    "Appointment": {
+      "path": "/users/{userId}/appointments/{appointmentId}",
+      "requiredFields": ["doctorId", "doctorName", "patientName", "consultationType", "date", "timeSlot", "tokenNumber", "feeInr", "status", "createdAt", "updatedAt"]
+    },
+    "FamilyMember": {
+      "path": "/users/{userId}/family_members/{memberId}",
+      "requiredFields": ["name", "relation", "age", "gender", "bloodGroup", "createdAt", "updatedAt"]
+    },
+    "HealthDocument": {
+      "path": "/users/{userId}/health_documents/{documentId}",
+      "requiredFields": ["name", "docType", "uploadedDate", "fileSizeLabel", "createdAt", "updatedAt"]
+    },
+    "PaymentRecord": {
+      "path": "/users/{userId}/payments/{paymentId}",
+      "requiredFields": ["invoiceId", "amountInr", "method", "date", "status", "createdAt", "updatedAt"]
+    },
+    "SupportTicket": {
+      "path": "/users/{userId}/support_tickets/{ticketId}",
+      "requiredFields": ["subject", "category", "message", "createdDate", "status", "createdAt", "updatedAt"]
+    },
+    "ClinicalRecord": {
+      "path": "/users/{userId}/clinical_records/{recordId}",
+      "requiredFields": ["recordType", "title", "status", "createdAt", "updatedAt"]
+    }
+  }
+}

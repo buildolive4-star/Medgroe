@@ -1,4 +1,4 @@
-name: Build MediCare Android APK
+name: Build MediCare Multi-Panel Android APKs
 
 on:
   push:
@@ -8,9 +8,38 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-apk:
-    name: Build Debug APK
+  build-apks:
+    name: Build ${{ matrix.artifact_name }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - panel: PATIENT
+            app_id: com.medgrow.medicare.hms
+            app_name: "MediCare Patient"
+            artifact_name: "1-MediCare-Patient-APK"
+            apk_filename: "MediCare-Patient-Debug.apk"
+          - panel: DOCTOR
+            app_id: com.medgrow.medicare.hms
+            app_name: "MediCare Doctor"
+            artifact_name: "2-MediCare-Doctor-APK"
+            apk_filename: "MediCare-Doctor-Debug.apk"
+          - panel: STAFF
+            app_id: com.medgrow.medicare.hms
+            app_name: "MediCare Nurse"
+            artifact_name: "3-MediCare-Nurse-Staff-APK"
+            apk_filename: "MediCare-Nurse-Staff-Debug.apk"
+          - panel: ADMIN
+            app_id: com.medgrow.medicare.hms
+            app_name: "MediCare Admin"
+            artifact_name: "4-MediCare-Admin-APK"
+            apk_filename: "MediCare-Admin-Debug.apk"
+          - panel: ALL
+            app_id: com.medgrow.medicare.hms
+            app_name: "MediCare HMS"
+            artifact_name: "5-MediCare-All-In-One-Suite-APK"
+            apk_filename: "MediCare-All-In-One-Suite-Debug.apk"
 
     steps:
       - name: Checkout repository
@@ -30,9 +59,55 @@ jobs:
             yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
           fi
 
-      - name: Generate debug keystore if missing
+      - name: Restore Firebase google-services.json & map panel package ID
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          TARGET_APP_ID: ${{ matrix.app_id }}
         run: |
-          if [ ! -f debug.keystore ]; then
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            TRIMMED="$(printf '%s' "$GOOGLE_SERVICES_JSON" | sed -e 's/^[[:space:]]*//')"
+            if [[ "$TRIMMED" == \{* ]]; then
+              printf '%s\n' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            else
+              printf '%s' "$GOOGLE_SERVICES_JSON" | base64 -d > app/google-services.json
+            fi
+            echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret."
+          elif [ ! -f app/google-services.json ]; then
+            echo "ERROR: GOOGLE_SERVICES_JSON secret is not set and app/google-services.json is missing."
+            exit 1
+          fi
+
+          # Ensure target panel applicationId exists in google-services.json so Gradle compiles cleanly
+          python3 - <<'PY'
+          import json, os, copy
+          target = os.environ["TARGET_APP_ID"]
+          path = "app/google-services.json"
+          with open(path, "r", encoding="utf-8") as f:
+              data = json.load(f)
+          clients = data.get("client", [])
+          exists = any(
+              c.get("client_info", {}).get("android_client_info", {}).get("package_name") == target
+              for c in clients
+          )
+          if not exists and clients:
+              cloned = copy.deepcopy(clients[0])
+              cloned["client_info"]["android_client_info"]["package_name"] = target
+              clients.append(cloned)
+              data["client"] = clients
+              with open(path, "w", encoding="utf-8") as f:
+                  json.dump(data, f, indent=2)
+              print(f"Mapped fallback google-services client entry for {target}. Remember to register {target} + SHA-1 in Firebase Console for Google Sign-In.")
+          else:
+              print(f"Verified Firebase client entry already present for {target}.")
+          PY
+
+      - name: Restore or generate debug keystore
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 -d > debug.keystore
+          elif [ ! -f debug.keystore ]; then
             keytool -genkey -v -keystore debug.keystore \
               -storepass android -alias androiddebugkey \
               -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
@@ -44,12 +119,19 @@ jobs:
         with:
           gradle-version: 9.3.1
 
-      - name: Build Debug APK
-        run: gradle :app:assembleDebug --stacktrace
+      - name: Build ${{ matrix.artifact_name }}
+        run: |
+          gradle :app:assembleDebug \
+            -PmedicarePanel="${{ matrix.panel }}" \
+            -PmedicareAppId="${{ matrix.app_id }}" \
+            -PmedicareAppName="${{ matrix.app_name }}" \
+            --stacktrace
+          mkdir -p dist-apks
+          cp app/build/outputs/apk/debug/app-debug.apk "dist-apks/${{ matrix.apk_filename }}"
 
-      - name: Upload MediCare Debug APK
+      - name: Upload ${{ matrix.artifact_name }}
         uses: actions/upload-artifact@v4
         with:
-          name: MediCare-HMS-4-Panel-Debug-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: ${{ matrix.artifact_name }}
+          path: dist-apks/${{ matrix.apk_filename }}
           retention-days: 30

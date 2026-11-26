@@ -1,5 +1,11 @@
 package com.example.ui.doctor
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -37,6 +43,7 @@ import kotlin.random.Random
 // Page 1: Doctor Login
 @Composable
 fun DoctorLoginScreen(
+    showSwitchPortal: Boolean = true,
     onLogin: () -> Unit,
     onOtpLogin: () -> Unit,
     onForgotPassword: () -> Unit,
@@ -54,7 +61,7 @@ fun DoctorLoginScreen(
             .verticalScroll(rememberScrollState())
             .navigationBarsPadding()
     ) {
-        Box(modifier = Modifier.fillMaxWidth().height(200.dp)) {
+        Box(modifier = Modifier.fillMaxWidth().height(220.dp)) {
             Image(
                 painter = painterResource(id = R.drawable.img_hero_healthcare_1795682686498),
                 contentDescription = "Doctor Portal Header",
@@ -64,7 +71,15 @@ fun DoctorLoginScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Brush.verticalGradient(listOf(MediTealDark.copy(0.92f), MediTeal.copy(0.8f))))
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                DocSapphireDeep.copy(0.95f),
+                                DocSapphireMid.copy(0.90f),
+                                DocEmeraldHero.copy(0.84f)
+                            )
+                        )
+                    )
             )
             Column(
                 modifier = Modifier
@@ -78,14 +93,16 @@ fun DoctorLoginScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    StatusPill("MediCare Doctor EMR", Color.White.copy(0.2f), Color.White)
-                    TextButton(onClick = onSwitchPortal) {
-                        Text("Switch Portal", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    StatusPill("MediCare Doctor • Executive EMR", DocMintGlow.copy(0.22f), DocMintGlow)
+                    if (showSwitchPortal) {
+                        TextButton(onClick = onSwitchPortal) {
+                            Text("Switch Portal", color = Color.White, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
                 Column {
-                    Text("Doctor Portal Login", style = MaterialTheme.typography.headlineMedium, color = Color.White, fontWeight = FontWeight.Bold)
-                    Text("Clinical EMR, OPD Queue, E-Prescription & IPD Rounds", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(0.9f))
+                    Text("Doctor Clinical Suite", style = MaterialTheme.typography.headlineMedium, color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("Live OPD Queue • Digital EMR • E-Prescription • IPD Rounds", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(0.88f))
                 }
             }
         }
@@ -164,6 +181,7 @@ fun DoctorOtpScreen(
 @Composable
 fun DoctorProfileSetupScreen(
     profile: DoctorAccountProfile,
+    gpsEnabled: Boolean = true,
     onBack: () -> Unit,
     onSave: (DoctorAccountProfile) -> Unit
 ) {
@@ -174,6 +192,7 @@ fun DoctorProfileSetupScreen(
     var dept by remember { mutableStateOf(profile.department) }
     var fee by remember { mutableStateOf(profile.consultationFeeInr.toString()) }
     var timing by remember { mutableStateOf(profile.opdTiming) }
+    var clinicAddress by remember { mutableStateOf(profile.clinicAddress) }
 
     Scaffold(topBar = { MediCareTopBar("Doctor Profile Setup", onBack = onBack) }) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp)) {
@@ -192,6 +211,14 @@ fun DoctorProfileSetupScreen(
                     OutlinedTextField(value = fee, onValueChange = { fee = it }, label = { Text("Fee (₹)") }, modifier = Modifier.weight(1f))
                     OutlinedTextField(value = timing, onValueChange = { timing = it }, label = { Text("OPD Timing") }, modifier = Modifier.weight(1.4f))
                 }
+                Spacer(modifier = Modifier.height(10.dp))
+                AutoFetchAddressField(
+                    value = clinicAddress,
+                    onValueChange = { clinicAddress = it },
+                    label = "Clinic / Hospital Address",
+                    enabledByAdmin = gpsEnabled,
+                    tagPrefix = "doctor_clinic_address"
+                )
                 Spacer(modifier = Modifier.height(16.dp))
                 Button(
                     onClick = {
@@ -203,7 +230,8 @@ fun DoctorProfileSetupScreen(
                                 registrationNumber = regNo,
                                 department = dept,
                                 consultationFeeInr = fee.toIntOrNull() ?: profile.consultationFeeInr,
-                                opdTiming = timing
+                                opdTiming = timing,
+                                clinicAddress = clinicAddress
                             )
                         )
                     },
@@ -215,7 +243,7 @@ fun DoctorProfileSetupScreen(
     }
 }
 
-// Page 4: Doctor Dashboard
+// Page 4: Bespoke Executive Doctor Clinical Command Center
 @Composable
 fun DoctorDashboardScreen(
     uiState: HmsSuiteUiState,
@@ -227,60 +255,209 @@ fun DoctorDashboardScreen(
     onOpenIpdPatient: (String) -> Unit
 ) {
     val doc = uiState.doctorProfile
+    val cfg = uiState.featureConfig
+    val isSuper = uiState.isMainAdmin
     val todayOpd = uiState.opdQueue.filter { it.isToday }
     val waiting = todayOpd.count { it.status == QueueStatus.WAITING || it.status == QueueStatus.CALLED }
     val completed = todayOpd.count { it.status == QueueStatus.COMPLETED }
     val currentToken = todayOpd.firstOrNull { it.status == QueueStatus.IN_CONSULTATION }
     val nextPatient = todayOpd.firstOrNull { it.status == QueueStatus.WAITING }
     val pendingLabs = uiState.labOrders.count { !it.reviewed }
+    val criticalIpd = uiState.ipdCases.count { it.condition == PatientCondition.CRITICAL }
+    val pulseAnim = rememberInfiniteTransition(label = "opd_live_pulse")
+    val liveDotAlpha by pulseAnim.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
+        label = "live_dot"
+    )
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+        contentPadding = PaddingValues(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        // Executive Sapphire-Emerald Clinical Hero Header
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth().statusBarsPadding(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(bottomStart = 30.dp, bottomEnd = 30.dp))
+                    .background(
+                        Brush.linearGradient(
+                            listOf(DocSapphireDeep, DocSapphireMid, DocEmeraldHero)
+                        )
+                    )
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 18.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                    if (onOpenDrawer != null) {
-                        IconButton(onClick = onOpenDrawer) { Icon(Icons.Default.Menu, contentDescription = "Menu") }
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            if (onOpenDrawer != null) {
+                                IconButton(onClick = onOpenDrawer) {
+                                    Icon(Icons.Default.Menu, contentDescription = "Open Doctor Navigation", tint = Color.White)
+                                }
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                border = BorderStroke(2.dp, DocMintGlow),
+                                color = Color.Transparent
+                            ) {
+                                DoctorAvatar(isFemale = false, contentDescription = doc.fullName, size = 50.dp)
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = "EXECUTIVE CLINICAL SUITE",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = DocMintGlow,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = doc.fullName,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "${doc.department} • ${doc.registrationNumber}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White.copy(alpha = 0.84f)
+                                )
+                            }
+                        }
+                        Row {
+                            if (cfg.liveChatEnabled || isSuper) {
+                                IconButton(
+                                    onClick = { onNavigate(DoctorRoutes.CHAT) },
+                                    modifier = Modifier.testTag("doctor_header_chat_btn")
+                                ) {
+                                    BadgedBox(
+                                        badge = {
+                                            val chatCount = uiState.chatMessages.size
+                                            if (chatCount > 0) {
+                                                Badge(containerColor = DocMintGlow, contentColor = DocSapphireDeep) {
+                                                    Text(if (chatCount > 9) "9+" else "$chatCount")
+                                                }
+                                            }
+                                        }
+                                    ) {
+                                        Icon(Icons.Filled.Forum, contentDescription = "Live Team Chat", tint = Color.White)
+                                    }
+                                }
+                            }
+                            IconButton(onClick = { onNavigate(DoctorRoutes.NOTIFICATIONS) }) {
+                                Icon(Icons.Outlined.Notifications, contentDescription = "Notifications", tint = Color.White)
+                            }
+                        }
                     }
-                    DoctorAvatar(isFemale = false, contentDescription = doc.fullName, size = 48.dp)
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text("Good Morning, ${doc.fullName}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text("${doc.department} • 26 Nov 2026", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                IconButton(onClick = { onNavigate(DoctorRoutes.NOTIFICATIONS) }) {
-                    Icon(Icons.Outlined.Notifications, contentDescription = "Notifications")
-                }
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-            StatusPill(doc.shiftStatus, MediSuccessBg, MediSuccess)
-        }
 
-        // 6 Statistics Cards (3x2)
-        item {
-            val stats = listOf(
-                Triple("Today's OPD", "${todayOpd.size}", MediTeal),
-                Triple("Waiting", "$waiting", MediWarning),
-                Triple("Completed", "$completed", MediSuccess),
-                Triple("IPD Patients", "${uiState.ipdCases.size}", MediInfo),
-                Triple("Follow-ups", "${todayOpd.count { it.consultationType == "Follow-up" }}", MediTealDark),
-                Triple("Pending Labs", "$pendingLabs", MediDanger)
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                stats.chunked(3).forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        row.forEach { (label, value, color) ->
-                            MediCareCard(modifier = Modifier.weight(1f), contentPadding = PaddingValues(12.dp)) {
-                                Text(value, style = MaterialTheme.typography.headlineSmall, color = color, fontWeight = FontWeight.Bold)
-                                Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    // Live OPD Status + Cloud Sync Bar
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color.White.copy(alpha = 0.14f)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(DocMintGlow.copy(alpha = liveDotAlpha))
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "OPD LIVE • ${doc.shiftStatus}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = DocMintGlow.copy(alpha = 0.2f)
+                        ) {
+                            Text(
+                                text = "Sync Active (${uiState.hospitalSyncEvents.size})",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = DocMintGlow,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+
+                    // Now Serving Spotlight Card (inside Executive Hero)
+                    if (cfg.doctorOpdQueueEnabled || isSuper) {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = Color.White.copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "NOW SERVING • LIVE QUEUE",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = DocMintGlow,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    StatusPill("$waiting Waiting", DocAmberGold.copy(alpha = 0.28f), Color.White)
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "${currentToken?.tokenNumber ?: "READY"} — ${currentToken?.patientName ?: "No Active Patient"}",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Next up: ${nextPatient?.let { "${it.tokenNumber} (${it.patientName})" } ?: "All caught up"} • Done today: $completed",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White.copy(alpha = 0.85f)
+                                )
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Button(
+                                        onClick = onStartNextConsultation,
+                                        colors = ButtonDefaults.buttonColors(containerColor = DocMintGlow, contentColor = DocSapphireDeep),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.weight(1f).testTag("doctor_call_next_btn")
+                                    ) {
+                                        Icon(Icons.Filled.PlayArrow, null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Call Next", fontWeight = FontWeight.Bold)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { onNavigate(DoctorRoutes.OPD_QUEUE) },
+                                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text("Queue Board", fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
                             }
                         }
                     }
@@ -288,69 +465,139 @@ fun DoctorDashboardScreen(
             }
         }
 
-        // Quick Actions
-        item {
-            SectionHeader("Clinical Quick Actions")
-            Spacer(modifier = Modifier.height(8.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val actions = listOf(
-                    Triple("OPD Consult", Icons.Filled.MedicalInformation, DoctorRoutes.consultation(currentToken?.appointmentId ?: "APT-2026-9041")),
-                    Triple("E-Prescription", Icons.Filled.EditNote, DoctorRoutes.E_PRESCRIPTION),
-                    Triple("Order Labs", Icons.Filled.Biotech, DoctorRoutes.LAB_ORDERS),
-                    Triple("Progress Note", Icons.Filled.NoteAdd, DoctorRoutes.PROGRESS_NOTES),
-                    Triple("Doctor Rounds", Icons.Filled.LocalHospital, DoctorRoutes.DOCTOR_ROUNDS),
-                    Triple("Nurse Orders", Icons.Filled.HealthAndSafety, DoctorRoutes.NURSE_INSTRUCTIONS)
+        // Live Admin Broadcast Notice
+        if (cfg.hospitalNoticeBanner.isNotBlank()) {
+            item {
+                AdminBroadcastBanner(
+                    noticeText = cfg.hospitalNoticeBanner,
+                    modifier = Modifier.padding(horizontal = 16.dp)
                 )
-                items(actions) { (title, icon, route) ->
-                    AssistChip(
-                        onClick = { onNavigate(route) },
-                        label = { Text(title) },
-                        leadingIcon = { Icon(icon, null, tint = MediTeal, modifier = Modifier.size(18.dp)) }
+            }
+        }
+
+        // Executive 2x2 Clinical KPI Tiles
+        item {
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    DoctorExecutiveStatTile(
+                        title = "Today's OPD",
+                        value = "${todayOpd.size}",
+                        subtitle = "$waiting waiting • $completed done",
+                        accent = DocEmeraldHero,
+                        icon = Icons.Filled.Groups,
+                        modifier = Modifier.weight(1f)
+                    )
+                    DoctorExecutiveStatTile(
+                        title = "IPD Inpatients",
+                        value = "${uiState.ipdCases.size}",
+                        subtitle = "$criticalIpd critical watch",
+                        accent = if (criticalIpd > 0) MediDanger else DocIndigoAccent,
+                        icon = Icons.Filled.LocalHospital,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    DoctorExecutiveStatTile(
+                        title = "Pending Labs",
+                        value = "$pendingLabs",
+                        subtitle = "Awaiting sign-off",
+                        accent = DocAmberGold,
+                        icon = Icons.Filled.Biotech,
+                        modifier = Modifier.weight(1f)
+                    )
+                    DoctorExecutiveStatTile(
+                        title = "E-Prescriptions",
+                        value = "${uiState.doctorPrescriptions.size}",
+                        subtitle = "Digital Rx synced",
+                        accent = DocSapphireMid,
+                        icon = Icons.Filled.EditNote,
+                        modifier = Modifier.weight(1f)
                     )
                 }
             }
         }
 
-        // Live OPD Queue Card
+        // 6-Tile Clinical Workstation Grid
         item {
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MediTeal),
-                modifier = Modifier.fillMaxWidth()
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Live OPD Queue", style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.Bold)
-                        StatusPill("$waiting Waiting", Color.White.copy(0.22f), Color.White)
+                SectionHeader("Clinical Workstation")
+                val workstation = buildList {
+                    if (cfg.doctorOpdQueueEnabled || isSuper) {
+                        add(Triple("OPD EMR", Icons.Filled.MedicalInformation, DoctorRoutes.consultation(currentToken?.appointmentId ?: "APT-2026-9041")))
                     }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text("Serving: ${currentToken?.tokenNumber ?: "Idle"} • ${currentToken?.patientName ?: "Ready"}", style = MaterialTheme.typography.titleLarge, color = Color.White, fontWeight = FontWeight.Bold)
-                    Text("Next: ${nextPatient?.let { "${it.tokenNumber} (${it.patientName})" } ?: "Queue clear"} • Completed: $completed", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(0.88f))
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(
-                            onClick = onStartNextConsultation,
-                            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = MediTealDark),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) { Text("Start Next", fontWeight = FontWeight.Bold) }
-                        OutlinedButton(
-                            onClick = { onNavigate(DoctorRoutes.OPD_QUEUE) },
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) { Text("Full Queue") }
+                    if (cfg.doctorPrescriptionEnabled || isSuper) {
+                        add(Triple("E-Rx Studio", Icons.Filled.EditNote, DoctorRoutes.E_PRESCRIPTION))
+                    }
+                    if (cfg.doctorIpdRoundsEnabled || isSuper) {
+                        add(Triple("IPD Rounds", Icons.Filled.FactCheck, DoctorRoutes.DOCTOR_ROUNDS))
+                    }
+                    if (cfg.doctorLabOrdersEnabled || isSuper) {
+                        add(Triple("Lab Review", Icons.Filled.Science, DoctorRoutes.LAB_REVIEW))
+                    }
+                    if (cfg.doctorNurseOrdersEnabled || isSuper) {
+                        add(Triple("Nurse Orders", Icons.Filled.HealthAndSafety, DoctorRoutes.NURSE_INSTRUCTIONS))
+                    }
+                    if (cfg.liveChatEnabled || isSuper) {
+                        add(Triple("Live Chat", Icons.Filled.Forum, DoctorRoutes.CHAT))
+                    }
+                }
+                workstation.chunked(3).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        row.forEach { (title, icon, route) ->
+                            Surface(
+                                onClick = { onNavigate(route) },
+                                shape = RoundedCornerShape(18.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                tonalElevation = 2.dp,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(vertical = 14.dp, horizontal = 8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(DocSurfaceTint),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(icon, contentDescription = title, tint = DocSapphireDeep, modifier = Modifier.size(22.dp))
+                                    }
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Text(
+                                        text = title,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                        repeat(3 - row.size) { Spacer(modifier = Modifier.weight(1f)) }
                     }
                 }
             }
         }
 
-        // Today's Appointments
+        // Today's Synchronized Appointments
         item {
-            SectionHeader("Today's Appointments", "View All", { onNavigate(DoctorRoutes.APPOINTMENTS) })
+            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                SectionHeader("Today's OPD Appointments", "View All", { onNavigate(DoctorRoutes.APPOINTMENTS) })
+            }
         }
-        items(todayOpd.take(3), key = { it.appointmentId }) { apt ->
-            MediCareCard(modifier = Modifier.fillMaxWidth(), onClick = { onOpenAppointmentDetails(apt.appointmentId) }) {
+        items(todayOpd.take(4), key = { it.appointmentId }) { apt ->
+            MediCareCard(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                onClick = { onOpenAppointmentDetails(apt.appointmentId) }
+            ) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("${apt.tokenNumber} • ${apt.patientName}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
@@ -360,18 +607,28 @@ fun DoctorDashboardScreen(
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { onStartConsultationFor(apt.appointmentId) }, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) { Text("Start Consultation") }
+                    Button(
+                        onClick = { onStartConsultationFor(apt.appointmentId) },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = DocSapphireDeep),
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Open EMR Consult") }
                     OutlinedButton(onClick = { onOpenAppointmentDetails(apt.appointmentId) }, shape = RoundedCornerShape(10.dp)) { Text("Details") }
                 }
             }
         }
 
-        // Admitted IPD Patients
+        // Admitted IPD Watchlist
         item {
-            SectionHeader("My IPD Patients", "All IPD", { onNavigate(DoctorRoutes.IPD_PATIENTS) })
+            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                SectionHeader("My IPD Watchlist", "All IPD", { onNavigate(DoctorRoutes.IPD_PATIENTS) })
+            }
         }
-        items(uiState.ipdCases.take(2), key = { it.admissionId }) { ipd ->
-            MediCareCard(modifier = Modifier.fillMaxWidth(), onClick = { onOpenIpdPatient(ipd.admissionId) }) {
+        items(uiState.ipdCases.take(3), key = { it.admissionId }) { ipd ->
+            MediCareCard(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                onClick = { onOpenIpdPatient(ipd.admissionId) }
+            ) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(ipd.patientName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
@@ -381,10 +638,55 @@ fun DoctorDashboardScreen(
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { onOpenIpdPatient(ipd.admissionId) }, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) { Text("View Patient") }
-                    Button(onClick = { onNavigate(DoctorRoutes.DOCTOR_ROUNDS) }, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) { Text("Start Round") }
+                    OutlinedButton(onClick = { onOpenIpdPatient(ipd.admissionId) }, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) { Text("Patient Chart") }
+                    Button(
+                        onClick = { onNavigate(DoctorRoutes.DOCTOR_ROUNDS) },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = DocEmeraldHero),
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Start Round") }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun DoctorExecutiveStatTile(
+    title: String,
+    value: String,
+    subtitle: String,
+    accent: Color,
+    icon: ImageVector,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        tonalElevation = 1.dp,
+        modifier = modifier
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(accent.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(value, style = MaterialTheme.typography.headlineMedium, color = accent, fontWeight = FontWeight.Bold)
+            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
     }
 }

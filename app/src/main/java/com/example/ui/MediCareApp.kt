@@ -28,9 +28,14 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.R
+import com.example.data.firebase.ChatChannel
 import com.example.navigation.MediCareRoutes
+import com.example.ui.components.FeatureLockedPlaceholder
+import com.example.ui.components.HospitalChatScreen
 import com.example.ui.screens.*
 import com.example.ui.theme.*
+import com.example.viewmodel.HmsSuiteUiState
+import com.example.viewmodel.HmsSuiteViewModel
 import com.example.viewmodel.MediCareUiState
 import com.example.viewmodel.MediCareViewModel
 import kotlinx.coroutines.launch
@@ -53,8 +58,22 @@ private data class DrawerNavItem(
 fun MediCareApp(
     viewModel: MediCareViewModel,
     uiState: MediCareUiState,
+    suiteViewModel: HmsSuiteViewModel,
+    suiteState: HmsSuiteUiState,
     onSwitchPortal: () -> Unit = {}
 ) {
+    val cfg = suiteState.featureConfig
+    val isSuper = suiteState.isMainAdmin
+    val isLockedApk = suiteState.lockedPanel != "ALL"
+
+    if (!cfg.patientPanelEnabled && !isSuper) {
+        FeatureLockedPlaceholder(
+            featureTitle = "Patient Portal",
+            onBack = if (!isLockedApk) onSwitchPortal else null
+        )
+        return
+    }
+
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -73,9 +92,9 @@ fun MediCareApp(
     val primaryTabs = remember {
         listOf(
             BottomNavTab(MediCareRoutes.DASHBOARD, "Home", Icons.Filled.Home, Icons.Outlined.Home),
-            BottomNavTab(MediCareRoutes.MY_APPOINTMENTS, "Appointments", Icons.Filled.CalendarMonth, Icons.Outlined.CalendarMonth),
+            BottomNavTab(MediCareRoutes.MY_APPOINTMENTS, "Visits", Icons.Filled.CalendarMonth, Icons.Outlined.CalendarMonth),
             BottomNavTab(MediCareRoutes.MEDICAL_RECORDS, "Records", Icons.Filled.FolderCopy, Icons.Outlined.FolderCopy),
-            BottomNavTab(MediCareRoutes.IPD_DASHBOARD, "IPD", Icons.Filled.LocalHospital, Icons.Outlined.LocalHospital),
+            BottomNavTab(MediCareRoutes.LIVE_CHAT, "Chat", Icons.Filled.Forum, Icons.Outlined.Forum),
             BottomNavTab(MediCareRoutes.PATIENT_PROFILE, "Profile", Icons.Filled.Person, Icons.Outlined.Person)
         )
     }
@@ -83,26 +102,45 @@ fun MediCareApp(
     val activeAppointmentId = uiState.nextUpcomingAppointment?.id
         ?: uiState.appointments.firstOrNull()?.id ?: "APT-2026-9041"
 
-    // All 15 Desktop/Sidebar Navigation Items + Emergency Services
-    val sidebarItems = remember(activeAppointmentId) {
-        listOf(
-            DrawerNavItem("Dashboard", MediCareRoutes.DASHBOARD, Icons.Outlined.Dashboard),
-            DrawerNavItem("Find Doctor", MediCareRoutes.DOCTOR_SEARCH, Icons.Outlined.PersonSearch),
-            DrawerNavItem("Book Appointment", MediCareRoutes.appointmentBooking("doc_1"), Icons.Outlined.AddCircleOutline),
-            DrawerNavItem("My Appointments", MediCareRoutes.MY_APPOINTMENTS, Icons.Outlined.CalendarMonth),
-            DrawerNavItem("OPD Token & Queue", MediCareRoutes.opdToken(activeAppointmentId), Icons.Outlined.ConfirmationNumber),
-            DrawerNavItem("Medical Records", MediCareRoutes.MEDICAL_RECORDS, Icons.Outlined.FolderShared),
-            DrawerNavItem("IPD Inpatient Care", MediCareRoutes.IPD_DASHBOARD, Icons.Outlined.LocalHospital),
-            DrawerNavItem("Billing & Payments", MediCareRoutes.IPD_BILLING, Icons.Outlined.ReceiptLong),
-            DrawerNavItem("Lab Reports", MediCareRoutes.LAB_REPORTS, Icons.Outlined.Biotech),
-            DrawerNavItem("Family Members", MediCareRoutes.FAMILY_MEMBERS, Icons.Outlined.People),
-            DrawerNavItem("Health Documents", MediCareRoutes.HEALTH_DOCUMENTS, Icons.Outlined.Description),
-            DrawerNavItem("Notifications", MediCareRoutes.NOTIFICATIONS, Icons.Outlined.Notifications),
-            DrawerNavItem("Help & Support", MediCareRoutes.HELP_SUPPORT, Icons.Outlined.SupportAgent),
-            DrawerNavItem("My Profile", MediCareRoutes.PATIENT_PROFILE, Icons.Outlined.AccountCircle),
-            DrawerNavItem("Settings", MediCareRoutes.SETTINGS, Icons.Outlined.Settings),
-            DrawerNavItem("Emergency Services", MediCareRoutes.EMERGENCY_SERVICES, Icons.Filled.Emergency, isEmergency = true)
-        )
+    // Live Admin-Controlled Sidebar Navigation
+    val sidebarItems = remember(activeAppointmentId, cfg, isSuper) {
+        buildList {
+            add(DrawerNavItem("Dashboard", MediCareRoutes.DASHBOARD, Icons.Outlined.Dashboard))
+            if (cfg.liveChatEnabled || isSuper) {
+                add(DrawerNavItem("Live Hospital Chat", MediCareRoutes.LIVE_CHAT, Icons.Filled.Forum))
+            }
+            if (cfg.patientBookingEnabled || isSuper) {
+                add(DrawerNavItem("Find Doctor", MediCareRoutes.DOCTOR_SEARCH, Icons.Outlined.PersonSearch))
+                add(DrawerNavItem("Book Appointment", MediCareRoutes.appointmentBooking("doc_1"), Icons.Outlined.AddCircleOutline))
+            }
+            add(DrawerNavItem("My Appointments", MediCareRoutes.MY_APPOINTMENTS, Icons.Outlined.CalendarMonth))
+            if (cfg.patientOpdQueueEnabled || isSuper) {
+                add(DrawerNavItem("OPD Token & Queue", MediCareRoutes.opdToken(activeAppointmentId), Icons.Outlined.ConfirmationNumber))
+            }
+            if (cfg.patientRecordsEnabled || isSuper) {
+                add(DrawerNavItem("Medical Records", MediCareRoutes.MEDICAL_RECORDS, Icons.Outlined.FolderShared))
+            }
+            if (cfg.patientIpdEnabled || isSuper) {
+                add(DrawerNavItem("IPD Inpatient Care", MediCareRoutes.IPD_DASHBOARD, Icons.Outlined.LocalHospital))
+            }
+            if (cfg.patientBillingEnabled || isSuper) {
+                add(DrawerNavItem("Billing & Payments", MediCareRoutes.IPD_BILLING, Icons.Outlined.ReceiptLong))
+            }
+            if (cfg.patientLabReportsEnabled || isSuper) {
+                add(DrawerNavItem("Lab Reports", MediCareRoutes.LAB_REPORTS, Icons.Outlined.Biotech))
+            }
+            if (cfg.patientFamilyEnabled || isSuper) {
+                add(DrawerNavItem("Family Members", MediCareRoutes.FAMILY_MEMBERS, Icons.Outlined.People))
+                add(DrawerNavItem("Health Documents", MediCareRoutes.HEALTH_DOCUMENTS, Icons.Outlined.Description))
+            }
+            add(DrawerNavItem("Notifications", MediCareRoutes.NOTIFICATIONS, Icons.Outlined.Notifications))
+            add(DrawerNavItem("Help & Support", MediCareRoutes.HELP_SUPPORT, Icons.Outlined.SupportAgent))
+            add(DrawerNavItem("My Profile", MediCareRoutes.PATIENT_PROFILE, Icons.Outlined.AccountCircle))
+            add(DrawerNavItem("Settings", MediCareRoutes.SETTINGS, Icons.Outlined.Settings))
+            if (cfg.patientEmergencyEnabled || isSuper) {
+                add(DrawerNavItem("Emergency Services", MediCareRoutes.EMERGENCY_SERVICES, Icons.Filled.Emergency, isEmergency = true))
+            }
+        }
     }
 
     val authRoutes = setOf(
@@ -175,6 +213,8 @@ fun MediCareApp(
                     navController = navController,
                     viewModel = viewModel,
                     uiState = uiState,
+                    suiteViewModel = suiteViewModel,
+                    suiteState = suiteState,
                     onOpenDrawer = if (isExpandedScreen) null else ({ scope.launch { drawerState.open() } }),
                     onSwitchPortal = onSwitchPortal,
                     modifier = Modifier.padding(innerPadding)
@@ -192,6 +232,7 @@ fun MediCareApp(
                     ) {
                         MediCareSidebarContent(
                             uiState = uiState,
+                            showSwitchPortal = !isLockedApk,
                             items = sidebarItems,
                             currentRoute = currentRoute,
                             onSelect = { route -> navigateToRoute(route) },
@@ -212,6 +253,7 @@ fun MediCareApp(
                     ) {
                         MediCareSidebarContent(
                             uiState = uiState,
+                            showSwitchPortal = !isLockedApk,
                             items = sidebarItems,
                             currentRoute = currentRoute,
                             onSelect = { route ->
@@ -236,6 +278,7 @@ fun MediCareApp(
 @Composable
 private fun MediCareSidebarContent(
     uiState: MediCareUiState,
+    showSwitchPortal: Boolean,
     items: List<DrawerNavItem>,
     currentRoute: String?,
     onSelect: (String) -> Unit,
@@ -267,17 +310,19 @@ private fun MediCareSidebarContent(
                 Text("Patient Portal", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        OutlinedButton(
-            onClick = onSwitchPortal,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 4.dp)
-                .testTag("patient_sidebar_switch_portal_btn")
-        ) {
-            Icon(Icons.Outlined.SwapHoriz, null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(8.dp))
-            Text("Switch Hospital Portal")
+        if (showSwitchPortal) {
+            OutlinedButton(
+                onClick = onSwitchPortal,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                    .testTag("patient_sidebar_switch_portal_btn")
+            ) {
+                Icon(Icons.Outlined.SwapHoriz, null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Switch Hospital Portal")
+            }
         }
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
@@ -328,10 +373,15 @@ private fun MediCareNavHost(
     navController: NavHostController,
     viewModel: MediCareViewModel,
     uiState: MediCareUiState,
+    suiteViewModel: HmsSuiteViewModel,
+    suiteState: HmsSuiteUiState,
     onOpenDrawer: (() -> Unit)?,
     onSwitchPortal: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val cfg = suiteState.featureConfig
+    val isSuper = suiteState.isMainAdmin
+    val isLockedApk = suiteState.lockedPanel != "ALL"
     val startDestination = if (uiState.isLoggedIn) MediCareRoutes.DASHBOARD else MediCareRoutes.LOGIN
 
     NavHost(
@@ -358,7 +408,7 @@ private fun MediCareNavHost(
                     }
                 },
                 onNavigateRegister = { navController.navigate(MediCareRoutes.REGISTER) },
-                onSwitchPortal = onSwitchPortal
+                onSwitchPortal = if (isLockedApk) null else onSwitchPortal
             )
         }
 
@@ -391,6 +441,7 @@ private fun MediCareNavHost(
         // 4. Patient Profile Setup
         composable(MediCareRoutes.PROFILE_SETUP) {
             PatientProfileSetupScreen(
+                gpsEnabled = cfg.gpsAutofetchEnabled || isSuper,
                 onBack = { navController.popBackStack() },
                 onCompleteSetup = { dob, gender, blood, addr, emName, emPhone ->
                     viewModel.completeProfileSetup(dob, gender, blood, addr, emName, emPhone) {
@@ -406,8 +457,11 @@ private fun MediCareNavHost(
         composable(MediCareRoutes.DASHBOARD) {
             PatientDashboardScreen(
                 uiState = uiState,
+                noticeBanner = cfg.hospitalNoticeBanner,
+                chatEnabled = cfg.liveChatEnabled || isSuper,
                 onOpenDrawer = onOpenDrawer,
                 onOpenNotifications = { navController.navigate(MediCareRoutes.NOTIFICATIONS) },
+                onOpenLiveChat = { navController.navigate(MediCareRoutes.LIVE_CHAT) },
                 onOpenProfile = { navController.navigate(MediCareRoutes.PATIENT_PROFILE) },
                 onBookDoctor = { navController.navigate(MediCareRoutes.DOCTOR_SEARCH) },
                 onOpenOpdToken = { aptId -> navController.navigate(MediCareRoutes.opdToken(aptId)) },
@@ -432,12 +486,16 @@ private fun MediCareNavHost(
 
         // 6. Doctor Search
         composable(MediCareRoutes.DOCTOR_SEARCH) {
-            DoctorSearchScreen(
-                uiState = uiState,
-                onBack = { navController.popBackStack() },
-                onDoctorClick = { id -> navController.navigate(MediCareRoutes.doctorDetails(id)) },
-                onBookDoctor = { id -> navController.navigate(MediCareRoutes.appointmentBooking(id)) }
-            )
+            if (!cfg.patientBookingEnabled && !isSuper) {
+                FeatureLockedPlaceholder("Doctor Booking", onBack = { navController.popBackStack() })
+            } else {
+                DoctorSearchScreen(
+                    uiState = uiState,
+                    onBack = { navController.popBackStack() },
+                    onDoctorClick = { id -> navController.navigate(MediCareRoutes.doctorDetails(id)) },
+                    onBookDoctor = { id -> navController.navigate(MediCareRoutes.appointmentBooking(id)) }
+                )
+            }
         }
 
         // 7. Doctor Details
@@ -453,19 +511,23 @@ private fun MediCareNavHost(
 
         // 8. Appointment Booking (7 Steps)
         composable(MediCareRoutes.APPOINTMENT_BOOKING) { entry ->
-            val doctorId = entry.arguments?.getString("doctorId") ?: "doc_1"
-            AppointmentBookingScreen(
-                uiState = uiState,
-                initialDoctorId = doctorId,
-                onBack = { navController.popBackStack() },
-                onConfirmBooking = { doc, patientName, relation, type, date, slot, reason ->
-                    viewModel.bookAppointment(doc, patientName, relation, type, date, slot, reason) { aptId ->
-                        navController.navigate(MediCareRoutes.appointmentConfirmation(aptId)) {
-                            popUpTo(MediCareRoutes.DOCTOR_SEARCH) { inclusive = false }
+            if (!cfg.patientBookingEnabled && !isSuper) {
+                FeatureLockedPlaceholder("Appointment Booking", onBack = { navController.popBackStack() })
+            } else {
+                val doctorId = entry.arguments?.getString("doctorId") ?: "doc_1"
+                AppointmentBookingScreen(
+                    uiState = uiState,
+                    initialDoctorId = doctorId,
+                    onBack = { navController.popBackStack() },
+                    onConfirmBooking = { doc, patientName, relation, type, date, slot, reason ->
+                        viewModel.bookAppointment(doc, patientName, relation, type, date, slot, reason) { aptId ->
+                            navController.navigate(MediCareRoutes.appointmentConfirmation(aptId)) {
+                                popUpTo(MediCareRoutes.DOCTOR_SEARCH) { inclusive = false }
+                            }
                         }
                     }
-                }
-            )
+                )
+            }
         }
 
         // 9. Appointment Confirmation
@@ -516,37 +578,49 @@ private fun MediCareNavHost(
 
         // 12. OPD Token
         composable(MediCareRoutes.OPD_TOKEN) { entry ->
-            val aptId = entry.arguments?.getString("appointmentId") ?: ""
-            val apt = uiState.appointments.find { it.id == aptId } ?: uiState.appointments.first()
-            OpdTokenScreen(
-                appointment = apt,
-                patientId = uiState.patientProfile.patientId,
-                onBack = { navController.popBackStack() },
-                onViewQueueStatus = { navController.navigate(MediCareRoutes.opdQueue(apt.id)) },
-                onActionFeedback = { viewModel.showMessage(it) }
-            )
+            if (!cfg.patientOpdQueueEnabled && !isSuper) {
+                FeatureLockedPlaceholder("OPD Token", onBack = { navController.popBackStack() })
+            } else {
+                val aptId = entry.arguments?.getString("appointmentId") ?: ""
+                val apt = uiState.appointments.find { it.id == aptId } ?: uiState.appointments.first()
+                OpdTokenScreen(
+                    appointment = apt,
+                    patientId = uiState.patientProfile.patientId,
+                    onBack = { navController.popBackStack() },
+                    onViewQueueStatus = { navController.navigate(MediCareRoutes.opdQueue(apt.id)) },
+                    onActionFeedback = { viewModel.showMessage(it) }
+                )
+            }
         }
 
         // 13. OPD Queue Status
         composable(MediCareRoutes.OPD_QUEUE) { entry ->
-            val aptId = entry.arguments?.getString("appointmentId") ?: ""
-            val apt = uiState.appointments.find { it.id == aptId } ?: uiState.appointments.first()
-            OpdQueueStatusScreen(
-                appointment = apt,
-                onBack = { navController.popBackStack() },
-                onRefreshQueue = { viewModel.refreshOpdQueue(apt.id) }
-            )
+            if (!cfg.patientOpdQueueEnabled && !isSuper) {
+                FeatureLockedPlaceholder("Live OPD Queue", onBack = { navController.popBackStack() })
+            } else {
+                val aptId = entry.arguments?.getString("appointmentId") ?: ""
+                val apt = uiState.appointments.find { it.id == aptId } ?: uiState.appointments.first()
+                OpdQueueStatusScreen(
+                    appointment = apt,
+                    onBack = { navController.popBackStack() },
+                    onRefreshQueue = { viewModel.refreshOpdQueue(apt.id) }
+                )
+            }
         }
 
         // 14. Medical Records
         composable(MediCareRoutes.MEDICAL_RECORDS) {
-            MedicalRecordsScreen(
-                uiState = uiState,
-                onOpenDrawer = onOpenDrawer,
-                onViewPrescription = { id -> navController.navigate(MediCareRoutes.prescriptionDetails(id)) },
-                onViewLabReport = { id -> navController.navigate(MediCareRoutes.labReportDetails(id)) },
-                onActionFeedback = { viewModel.showMessage(it) }
-            )
+            if (!cfg.patientRecordsEnabled && !isSuper) {
+                FeatureLockedPlaceholder("Medical Records", onBack = { navController.popBackStack() })
+            } else {
+                MedicalRecordsScreen(
+                    uiState = uiState,
+                    onOpenDrawer = onOpenDrawer,
+                    onViewPrescription = { id -> navController.navigate(MediCareRoutes.prescriptionDetails(id)) },
+                    onViewLabReport = { id -> navController.navigate(MediCareRoutes.labReportDetails(id)) },
+                    onActionFeedback = { viewModel.showMessage(it) }
+                )
+            }
         }
 
         // 15. Prescription Details
@@ -562,11 +636,15 @@ private fun MediCareNavHost(
 
         // 16. Lab Reports
         composable(MediCareRoutes.LAB_REPORTS) {
-            LabReportsScreen(
-                uiState = uiState,
-                onBack = { navController.popBackStack() },
-                onViewReport = { id -> navController.navigate(MediCareRoutes.labReportDetails(id)) }
-            )
+            if (!cfg.patientLabReportsEnabled && !isSuper) {
+                FeatureLockedPlaceholder("Lab Reports", onBack = { navController.popBackStack() })
+            } else {
+                LabReportsScreen(
+                    uiState = uiState,
+                    onBack = { navController.popBackStack() },
+                    onViewReport = { id -> navController.navigate(MediCareRoutes.labReportDetails(id)) }
+                )
+            }
         }
 
         // 17. Lab Report Details
@@ -583,15 +661,19 @@ private fun MediCareNavHost(
 
         // 18. IPD Dashboard
         composable(MediCareRoutes.IPD_DASHBOARD) {
-            IpdDashboardScreen(
-                uiState = uiState,
-                onOpenDrawer = onOpenDrawer,
-                onOpenAdmissionDetails = { navController.navigate(MediCareRoutes.IPD_ADMISSION_DETAILS) },
-                onOpenRoomDetails = { navController.navigate(MediCareRoutes.ROOM_BED_DETAILS) },
-                onOpenTreatmentTimeline = { navController.navigate(MediCareRoutes.IPD_TREATMENT_TIMELINE) },
-                onOpenIpdBilling = { navController.navigate(MediCareRoutes.IPD_BILLING) },
-                onOpenDischargeSummary = { navController.navigate(MediCareRoutes.MEDICAL_RECORDS) }
-            )
+            if (!cfg.patientIpdEnabled && !isSuper) {
+                FeatureLockedPlaceholder("IPD Care", onBack = { navController.popBackStack() })
+            } else {
+                IpdDashboardScreen(
+                    uiState = uiState,
+                    onOpenDrawer = onOpenDrawer,
+                    onOpenAdmissionDetails = { navController.navigate(MediCareRoutes.IPD_ADMISSION_DETAILS) },
+                    onOpenRoomDetails = { navController.navigate(MediCareRoutes.ROOM_BED_DETAILS) },
+                    onOpenTreatmentTimeline = { navController.navigate(MediCareRoutes.IPD_TREATMENT_TIMELINE) },
+                    onOpenIpdBilling = { navController.navigate(MediCareRoutes.IPD_BILLING) },
+                    onOpenDischargeSummary = { navController.navigate(MediCareRoutes.MEDICAL_RECORDS) }
+                )
+            }
         }
 
         // 19. IPD Admission Details
@@ -623,13 +705,17 @@ private fun MediCareNavHost(
 
         // 22. IPD Billing
         composable(MediCareRoutes.IPD_BILLING) {
-            IpdBillingScreen(
-                uiState = uiState,
-                onBack = { navController.popBackStack() },
-                onViewInvoice = { id -> navController.navigate(MediCareRoutes.invoiceDetails(id)) },
-                onPayInvoice = { id -> navController.navigate(MediCareRoutes.paymentPage(id)) },
-                onOpenPaymentHistory = { navController.navigate(MediCareRoutes.PAYMENT_HISTORY) }
-            )
+            if (!cfg.patientBillingEnabled && !isSuper) {
+                FeatureLockedPlaceholder("Billing & Payments", onBack = { navController.popBackStack() })
+            } else {
+                IpdBillingScreen(
+                    uiState = uiState,
+                    onBack = { navController.popBackStack() },
+                    onViewInvoice = { id -> navController.navigate(MediCareRoutes.invoiceDetails(id)) },
+                    onPayInvoice = { id -> navController.navigate(MediCareRoutes.paymentPage(id)) },
+                    onOpenPaymentHistory = { navController.navigate(MediCareRoutes.PAYMENT_HISTORY) }
+                )
+            }
         }
 
         // 23. Invoice Details
@@ -726,6 +812,7 @@ private fun MediCareNavHost(
         composable(MediCareRoutes.EDIT_PROFILE) {
             EditProfileScreen(
                 profile = uiState.patientProfile,
+                gpsEnabled = cfg.gpsAutofetchEnabled || isSuper,
                 onBack = { navController.popBackStack() },
                 onSaveProfile = { viewModel.updateProfile(it) }
             )
@@ -733,14 +820,18 @@ private fun MediCareNavHost(
 
         // 30. Family Members
         composable(MediCareRoutes.FAMILY_MEMBERS) {
-            FamilyMembersScreen(
-                uiState = uiState,
-                onBack = { navController.popBackStack() },
-                onAddMember = { navController.navigate(MediCareRoutes.addFamilyMember("new")) },
-                onEditMember = { id -> navController.navigate(MediCareRoutes.addFamilyMember(id)) },
-                onRemoveMember = { id -> viewModel.removeFamilyMember(id) },
-                onBookForFamily = { navController.navigate(MediCareRoutes.DOCTOR_SEARCH) }
-            )
+            if (!cfg.patientFamilyEnabled && !isSuper) {
+                FeatureLockedPlaceholder("Family Members", onBack = { navController.popBackStack() })
+            } else {
+                FamilyMembersScreen(
+                    uiState = uiState,
+                    onBack = { navController.popBackStack() },
+                    onAddMember = { navController.navigate(MediCareRoutes.addFamilyMember("new")) },
+                    onEditMember = { id -> navController.navigate(MediCareRoutes.addFamilyMember(id)) },
+                    onRemoveMember = { id -> viewModel.removeFamilyMember(id) },
+                    onBookForFamily = { navController.navigate(MediCareRoutes.DOCTOR_SEARCH) }
+                )
+            }
         }
 
         // 31. Add / Edit Family Member
@@ -756,15 +847,19 @@ private fun MediCareNavHost(
 
         // 32. Health Documents
         composable(MediCareRoutes.HEALTH_DOCUMENTS) {
-            HealthDocumentsScreen(
-                uiState = uiState,
-                onBack = { navController.popBackStack() },
-                onAddDocument = { name, type, size, uri, note ->
-                    viewModel.addHealthDocument(name, type, size, uri, note)
-                },
-                onDeleteDocument = { viewModel.deleteHealthDocument(it) },
-                onDownloadFeedback = { viewModel.showMessage(it) }
-            )
+            if (!cfg.patientFamilyEnabled && !isSuper) {
+                FeatureLockedPlaceholder("Health Documents", onBack = { navController.popBackStack() })
+            } else {
+                HealthDocumentsScreen(
+                    uiState = uiState,
+                    onBack = { navController.popBackStack() },
+                    onAddDocument = { name, type, size, uri, note ->
+                        viewModel.addHealthDocument(name, type, size, uri, note)
+                    },
+                    onDeleteDocument = { viewModel.deleteHealthDocument(it) },
+                    onDownloadFeedback = { viewModel.showMessage(it) }
+                )
+            }
         }
 
         // 33. Help & Support
@@ -794,12 +889,38 @@ private fun MediCareNavHost(
             )
         }
 
-        // 35. Emergency Services
+        // 35. Emergency Services (with Live GPS Auto-Fetch)
         composable(MediCareRoutes.EMERGENCY_SERVICES) {
-            EmergencyServicesScreen(
-                uiState = uiState,
+            if (!cfg.patientEmergencyEnabled && !isSuper) {
+                FeatureLockedPlaceholder("Emergency Services", onBack = { navController.popBackStack() })
+            } else {
+                EmergencyServicesScreen(
+                    uiState = uiState,
+                    gpsEnabled = cfg.gpsAutofetchEnabled || isSuper,
+                    onBack = { navController.popBackStack() },
+                    onRequestAmbulance = { viewModel.requestAmbulance(it) }
+                )
+            }
+        }
+
+        // 36. Live Multi-Panel Hospital Chat
+        composable(MediCareRoutes.LIVE_CHAT) {
+            val senderName = uiState.patientProfile.fullName.ifBlank { suiteState.signedInDisplayName.ifBlank { "Patient" } }
+            HospitalChatScreen(
+                messages = suiteState.chatMessages,
+                currentUid = suiteState.signedInUserId,
+                senderDisplayName = senderName,
+                senderRole = "PATIENT",
+                isMainAdmin = suiteState.isMainAdmin,
+                chatEnabled = cfg.liveChatEnabled,
+                initialChannel = ChatChannel.PATIENT_DOCTOR,
                 onBack = { navController.popBackStack() },
-                onRequestAmbulance = { viewModel.requestAmbulance(it) }
+                onOpenDrawer = onOpenDrawer,
+                onSendMessage = { ch, text, pinned ->
+                    suiteViewModel.sendHospitalChatMessage(ch, senderName, "PATIENT", text, pinned)
+                },
+                onTogglePin = { id, p -> suiteViewModel.togglePinChatMessage(id, p) },
+                onDeleteMessage = { id -> suiteViewModel.deleteChatMessage(id) }
             )
         }
     }

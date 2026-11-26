@@ -23,6 +23,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.R
+import com.example.data.firebase.ChatChannel
+import com.example.ui.components.FeatureLockedPlaceholder
+import com.example.ui.components.HospitalChatScreen
 import com.example.ui.components.MediCareCard
 import com.example.ui.components.MediCareTopBar
 import com.example.ui.components.StatusPill
@@ -58,6 +61,7 @@ object DoctorRoutes {
     const val LEAVE = "doc_leave"
     const val CONSULT_HISTORY = "doc_consult_history"
     const val NOTIFICATIONS = "doc_notifications"
+    const val CHAT = "doc_chat"
     const val PROFILE = "doc_profile"
     const val SETTINGS = "doc_settings"
 
@@ -76,62 +80,90 @@ fun DoctorPanelHost(
     uiState: HmsSuiteUiState,
     onSwitchPortal: () -> Unit
 ) {
-    val navController = rememberNavController()
-    val drawerState = rememberDrawerState(DrawerValue.Closed)
-    val snackbarHostState = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
+    DoctorClinicalTheme(darkTheme = uiState.darkMode) {
+        val cfg = uiState.featureConfig
+        val isSuper = uiState.isMainAdmin
+        val isLockedApk = uiState.lockedPanel != "ALL"
 
-    LaunchedEffect(Unit) {
-        viewModel.toastEvents.collect { msg ->
-            snackbarHostState.currentSnackbarData?.dismiss()
-            snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
+        if (!cfg.doctorPanelEnabled && !isSuper) {
+            FeatureLockedPlaceholder(
+                featureTitle = "Doctor EMR Panel",
+                onBack = if (!isLockedApk) onSwitchPortal else null
+            )
+            return@DoctorClinicalTheme
         }
-    }
 
-    val backStack by navController.currentBackStackEntryAsState()
-    val currentRoute = backStack?.destination?.route
+        val navController = rememberNavController()
+        val drawerState = rememberDrawerState(DrawerValue.Closed)
+        val snackbarHostState = remember { SnackbarHostState() }
+        val scope = rememberCoroutineScope()
 
-    val sidebarItems = remember {
-        listOf(
-            DocNavEntry("Dashboard", DoctorRoutes.DASHBOARD, Icons.Outlined.Dashboard),
-            DocNavEntry("Appointments", DoctorRoutes.APPOINTMENTS, Icons.Outlined.CalendarMonth),
-            DocNavEntry("OPD Queue", DoctorRoutes.OPD_QUEUE, Icons.Outlined.Groups),
-            DocNavEntry("IPD Patients", DoctorRoutes.IPD_PATIENTS, Icons.Outlined.LocalHospital),
-            DocNavEntry("OPD Consultation", DoctorRoutes.consultation("APT-2026-9041"), Icons.Outlined.MedicalInformation),
-            DocNavEntry("E-Prescription", DoctorRoutes.E_PRESCRIPTION, Icons.Outlined.EditNote),
-            DocNavEntry("Lab Orders", DoctorRoutes.LAB_ORDERS, Icons.Outlined.Science),
-            DocNavEntry("Lab Reports Review", DoctorRoutes.LAB_REVIEW, Icons.Outlined.Biotech),
-            DocNavEntry("Patient History", DoctorRoutes.PATIENT_HISTORY, Icons.Outlined.History),
-            DocNavEntry("Doctor Rounds", DoctorRoutes.DOCTOR_ROUNDS, Icons.Outlined.FactCheck),
-            DocNavEntry("Progress Notes", DoctorRoutes.PROGRESS_NOTES, Icons.Outlined.NoteAdd),
-            DocNavEntry("Nurse Instructions", DoctorRoutes.NURSE_INSTRUCTIONS, Icons.Outlined.HealthAndSafety),
-            DocNavEntry("Patient Vitals", DoctorRoutes.PATIENT_VITALS, Icons.Outlined.MonitorHeart),
-            DocNavEntry("Discharge Summary", DoctorRoutes.DISCHARGE_SUMMARY, Icons.Outlined.Description),
-            DocNavEntry("Follow-ups", DoctorRoutes.FOLLOW_UPS, Icons.Outlined.EventRepeat),
-            DocNavEntry("Schedule", DoctorRoutes.SCHEDULE, Icons.Outlined.Schedule),
-            DocNavEntry("Leave Management", DoctorRoutes.LEAVE, Icons.Outlined.BeachAccess),
-            DocNavEntry("Consultation History", DoctorRoutes.CONSULT_HISTORY, Icons.Outlined.FolderShared),
-            DocNavEntry("Notifications", DoctorRoutes.NOTIFICATIONS, Icons.Outlined.Notifications),
-            DocNavEntry("Doctor Profile", DoctorRoutes.PROFILE, Icons.Outlined.AccountCircle),
-            DocNavEntry("Settings", DoctorRoutes.SETTINGS, Icons.Outlined.Settings)
-        )
-    }
+        LaunchedEffect(Unit) {
+            viewModel.toastEvents.collect { msg ->
+                snackbarHostState.currentSnackbarData?.dismiss()
+                snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
+            }
+        }
 
-    val bottomTabs = remember {
-        listOf(
-            Triple("Home", DoctorRoutes.DASHBOARD, Icons.Filled.Dashboard),
-            Triple("Queue", DoctorRoutes.OPD_QUEUE, Icons.Filled.Groups),
-            Triple("IPD", DoctorRoutes.IPD_PATIENTS, Icons.Filled.LocalHospital),
-            Triple("E-Rx", DoctorRoutes.E_PRESCRIPTION, Icons.Filled.EditNote),
-            Triple("Profile", DoctorRoutes.PROFILE, Icons.Filled.Person)
-        )
-    }
+        val backStack by navController.currentBackStackEntryAsState()
+        val currentRoute = backStack?.destination?.route
 
-    val authRoutes = setOf(DoctorRoutes.LOGIN, DoctorRoutes.OTP, DoctorRoutes.SETUP)
-    val showChrome = currentRoute != null && currentRoute !in authRoutes
-    val showBottom = currentRoute in bottomTabs.map { it.second }
+        val sidebarItems = remember(cfg, isSuper) {
+            buildList {
+                add(DocNavEntry("Executive Dashboard", DoctorRoutes.DASHBOARD, Icons.Outlined.Dashboard))
+                if (cfg.liveChatEnabled || isSuper) {
+                    add(DocNavEntry("Live Team Chat", DoctorRoutes.CHAT, Icons.Filled.Forum))
+                }
+                add(DocNavEntry("Appointments", DoctorRoutes.APPOINTMENTS, Icons.Outlined.CalendarMonth))
+                if (cfg.doctorOpdQueueEnabled || isSuper) {
+                    add(DocNavEntry("OPD Queue", DoctorRoutes.OPD_QUEUE, Icons.Outlined.Groups))
+                    add(DocNavEntry("OPD Consultation EMR", DoctorRoutes.consultation("APT-2026-9041"), Icons.Outlined.MedicalInformation))
+                }
+                if (cfg.doctorIpdRoundsEnabled || isSuper) {
+                    add(DocNavEntry("IPD Patients", DoctorRoutes.IPD_PATIENTS, Icons.Outlined.LocalHospital))
+                    add(DocNavEntry("Doctor Rounds", DoctorRoutes.DOCTOR_ROUNDS, Icons.Outlined.FactCheck))
+                    add(DocNavEntry("Progress Notes", DoctorRoutes.PROGRESS_NOTES, Icons.Outlined.NoteAdd))
+                }
+                if (cfg.doctorPrescriptionEnabled || isSuper) {
+                    add(DocNavEntry("E-Prescription", DoctorRoutes.E_PRESCRIPTION, Icons.Outlined.EditNote))
+                }
+                if (cfg.doctorLabOrdersEnabled || isSuper) {
+                    add(DocNavEntry("Lab Orders", DoctorRoutes.LAB_ORDERS, Icons.Outlined.Science))
+                    add(DocNavEntry("Lab Reports Review", DoctorRoutes.LAB_REVIEW, Icons.Outlined.Biotech))
+                }
+                add(DocNavEntry("Patient History", DoctorRoutes.PATIENT_HISTORY, Icons.Outlined.History))
+                if (cfg.doctorNurseOrdersEnabled || isSuper) {
+                    add(DocNavEntry("Nurse Instructions", DoctorRoutes.NURSE_INSTRUCTIONS, Icons.Outlined.HealthAndSafety))
+                }
+                add(DocNavEntry("Patient Vitals", DoctorRoutes.PATIENT_VITALS, Icons.Outlined.MonitorHeart))
+                add(DocNavEntry("Discharge Summary", DoctorRoutes.DISCHARGE_SUMMARY, Icons.Outlined.Description))
+                add(DocNavEntry("Follow-ups", DoctorRoutes.FOLLOW_UPS, Icons.Outlined.EventRepeat))
+                if (cfg.doctorScheduleLeaveEnabled || isSuper) {
+                    add(DocNavEntry("Schedule", DoctorRoutes.SCHEDULE, Icons.Outlined.Schedule))
+                    add(DocNavEntry("Leave Management", DoctorRoutes.LEAVE, Icons.Outlined.BeachAccess))
+                }
+                add(DocNavEntry("Consultation History", DoctorRoutes.CONSULT_HISTORY, Icons.Outlined.FolderShared))
+                add(DocNavEntry("Notifications", DoctorRoutes.NOTIFICATIONS, Icons.Outlined.Notifications))
+                add(DocNavEntry("Doctor Profile", DoctorRoutes.PROFILE, Icons.Outlined.AccountCircle))
+                add(DocNavEntry("Settings", DoctorRoutes.SETTINGS, Icons.Outlined.Settings))
+            }
+        }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val bottomTabs = remember {
+            listOf(
+                Triple("Command", DoctorRoutes.DASHBOARD, Icons.Filled.Dashboard),
+                Triple("OPD", DoctorRoutes.OPD_QUEUE, Icons.Filled.Groups),
+                Triple("IPD", DoctorRoutes.IPD_PATIENTS, Icons.Filled.LocalHospital),
+                Triple("Chat", DoctorRoutes.CHAT, Icons.Filled.Forum),
+                Triple("Profile", DoctorRoutes.PROFILE, Icons.Filled.Person)
+            )
+        }
+
+        val authRoutes = setOf(DoctorRoutes.LOGIN, DoctorRoutes.OTP, DoctorRoutes.SETUP)
+        val showChrome = currentRoute != null && currentRoute !in authRoutes
+        val showBottom = currentRoute in bottomTabs.map { it.second }
+
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isWide = maxWidth >= 840.dp
 
         val contentBlock: @Composable () -> Unit = {
@@ -147,7 +179,11 @@ fun DoctorPanelHost(
                                     onClick = { navController.navigate(route) { launchSingleTop = true } },
                                     icon = { Icon(icon, contentDescription = label) },
                                     label = { Text(label, style = MaterialTheme.typography.labelSmall) },
-                                    colors = NavigationBarItemDefaults.colors(selectedIconColor = MediTeal, selectedTextColor = MediTeal, indicatorColor = MediTealSoft)
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = DocSapphireDeep,
+                                        selectedTextColor = DocSapphireDeep,
+                                        indicatorColor = DocSurfaceTint
+                                    )
                                 )
                             }
                         }
@@ -161,6 +197,7 @@ fun DoctorPanelHost(
                 ) {
                     composable(DoctorRoutes.LOGIN) {
                         DoctorLoginScreen(
+                            showSwitchPortal = !isLockedApk,
                             onLogin = {
                                 viewModel.loginDoctor {
                                     navController.navigate(DoctorRoutes.DASHBOARD) { popUpTo(DoctorRoutes.LOGIN) { inclusive = true } }
@@ -182,6 +219,7 @@ fun DoctorPanelHost(
                     composable(DoctorRoutes.SETUP) {
                         DoctorProfileSetupScreen(
                             profile = uiState.doctorProfile,
+                            gpsEnabled = cfg.gpsAutofetchEnabled || isSuper,
                             onBack = { navController.popBackStack() },
                             onSave = {
                                 viewModel.updateDoctorProfile(it)
@@ -226,43 +264,55 @@ fun DoctorPanelHost(
                         )
                     }
                     composable(DoctorRoutes.OPD_QUEUE) {
-                        DoctorOpdQueueScreen(
-                            uiState = uiState,
-                            onOpenDrawer = if (isWide) null else ({ scope.launch { drawerState.open() } }),
-                            onCallPatient = { viewModel.updateQueueStatus(it, com.example.data.QueueStatus.CALLED) },
-                            onStartConsult = {
-                                viewModel.updateQueueStatus(it, com.example.data.QueueStatus.IN_CONSULTATION)
-                                navController.navigate(DoctorRoutes.consultation(it))
-                            },
-                            onSkipPatient = { viewModel.updateQueueStatus(it, com.example.data.QueueStatus.SKIPPED) },
-                            onMarkCompleted = { viewModel.updateQueueStatus(it, com.example.data.QueueStatus.COMPLETED) }
-                        )
+                        if (!cfg.doctorOpdQueueEnabled && !isSuper) {
+                            FeatureLockedPlaceholder("OPD Patient Queue", onBack = { navController.popBackStack() })
+                        } else {
+                            DoctorOpdQueueScreen(
+                                uiState = uiState,
+                                onOpenDrawer = if (isWide) null else ({ scope.launch { drawerState.open() } }),
+                                onCallPatient = { viewModel.updateQueueStatus(it, com.example.data.QueueStatus.CALLED) },
+                                onStartConsult = {
+                                    viewModel.updateQueueStatus(it, com.example.data.QueueStatus.IN_CONSULTATION)
+                                    navController.navigate(DoctorRoutes.consultation(it))
+                                },
+                                onSkipPatient = { viewModel.updateQueueStatus(it, com.example.data.QueueStatus.SKIPPED) },
+                                onMarkCompleted = { viewModel.updateQueueStatus(it, com.example.data.QueueStatus.COMPLETED) }
+                            )
+                        }
                     }
                     composable(DoctorRoutes.CONSULTATION) { e ->
-                        val id = e.arguments?.getString("aptId") ?: ""
-                        val apt = uiState.opdQueue.find { it.appointmentId == id } ?: uiState.opdQueue.first()
-                        DoctorConsultationEmrScreen(
-                            apt = apt,
-                            onBack = { navController.popBackStack() },
-                            onSaveConsultation = { rec, complete -> viewModel.saveConsultation(rec, if (complete) apt.appointmentId else null) },
-                            onOpenPrescriptionBuilder = { navController.navigate(DoctorRoutes.E_PRESCRIPTION) },
-                            onOpenLabOrders = { navController.navigate(DoctorRoutes.LAB_ORDERS) },
-                            onOpenHistory = { navController.navigate(DoctorRoutes.PATIENT_HISTORY) }
-                        )
+                        if (!cfg.doctorOpdQueueEnabled && !isSuper) {
+                            FeatureLockedPlaceholder("OPD Consultation EMR", onBack = { navController.popBackStack() })
+                        } else {
+                            val id = e.arguments?.getString("aptId") ?: ""
+                            val apt = uiState.opdQueue.find { it.appointmentId == id } ?: uiState.opdQueue.first()
+                            DoctorConsultationEmrScreen(
+                                apt = apt,
+                                onBack = { navController.popBackStack() },
+                                onSaveConsultation = { rec, complete -> viewModel.saveConsultation(rec, if (complete) apt.appointmentId else null) },
+                                onOpenPrescriptionBuilder = { navController.navigate(DoctorRoutes.E_PRESCRIPTION) },
+                                onOpenLabOrders = { navController.navigate(DoctorRoutes.LAB_ORDERS) },
+                                onOpenHistory = { navController.navigate(DoctorRoutes.PATIENT_HISTORY) }
+                            )
+                        }
                     }
                     composable(DoctorRoutes.PATIENT_HISTORY) {
                         DoctorPatientHistoryScreen(uiState = uiState, onBack = { navController.popBackStack() })
                     }
                     composable(DoctorRoutes.E_PRESCRIPTION) {
-                        DoctorEPrescriptionScreen(
-                            uiState = uiState,
-                            onOpenDrawer = if (isWide) null else ({ scope.launch { drawerState.open() } }),
-                            onSaveAndPreview = { rx ->
-                                viewModel.savePrescription(rx)
-                                navController.navigate(DoctorRoutes.rxPreview(rx.id))
-                            },
-                            onToast = { viewModel.showToast(it) }
-                        )
+                        if (!cfg.doctorPrescriptionEnabled && !isSuper) {
+                            FeatureLockedPlaceholder("E-Prescription Builder", onBack = { navController.popBackStack() })
+                        } else {
+                            DoctorEPrescriptionScreen(
+                                uiState = uiState,
+                                onOpenDrawer = if (isWide) null else ({ scope.launch { drawerState.open() } }),
+                                onSaveAndPreview = { rx ->
+                                    viewModel.savePrescription(rx)
+                                    navController.navigate(DoctorRoutes.rxPreview(rx.id))
+                                },
+                                onToast = { viewModel.showToast(it) }
+                            )
+                        }
                     }
                     composable(DoctorRoutes.RX_PREVIEW) { e ->
                         val rxId = e.arguments?.getString("rxId") ?: ""
@@ -270,14 +320,18 @@ fun DoctorPanelHost(
                         DoctorPrescriptionPreviewScreen(rx = rx, doctor = uiState.doctorProfile, onBack = { navController.popBackStack() }, onToast = { viewModel.showToast(it) })
                     }
                     composable(DoctorRoutes.IPD_PATIENTS) {
-                        DoctorIpdPatientsScreen(
-                            uiState = uiState,
-                            onOpenDrawer = if (isWide) null else ({ scope.launch { drawerState.open() } }),
-                            onOpenPatient = { navController.navigate(DoctorRoutes.ipdDetails(it)) },
-                            onAddProgressNote = { navController.navigate(DoctorRoutes.PROGRESS_NOTES) },
-                            onStartRound = { navController.navigate(DoctorRoutes.DOCTOR_ROUNDS) },
-                            onViewPlan = { navController.navigate(DoctorRoutes.treatmentPlan(it)) }
-                        )
+                        if (!cfg.doctorIpdRoundsEnabled && !isSuper) {
+                            FeatureLockedPlaceholder("IPD Patients & Rounds", onBack = { navController.popBackStack() })
+                        } else {
+                            DoctorIpdPatientsScreen(
+                                uiState = uiState,
+                                onOpenDrawer = if (isWide) null else ({ scope.launch { drawerState.open() } }),
+                                onOpenPatient = { navController.navigate(DoctorRoutes.ipdDetails(it)) },
+                                onAddProgressNote = { navController.navigate(DoctorRoutes.PROGRESS_NOTES) },
+                                onStartRound = { navController.navigate(DoctorRoutes.DOCTOR_ROUNDS) },
+                                onViewPlan = { navController.navigate(DoctorRoutes.treatmentPlan(it)) }
+                            )
+                        }
                     }
                     composable(DoctorRoutes.IPD_DETAILS) { e ->
                         val admId = e.arguments?.getString("admId") ?: ""
@@ -300,25 +354,45 @@ fun DoctorPanelHost(
                         }
                     }
                     composable(DoctorRoutes.PROGRESS_NOTES) {
-                        DoctorProgressNotesScreen(uiState = uiState, onBack = { navController.popBackStack() }, onAddNote = { viewModel.addProgressNote(it) })
+                        if (!cfg.doctorIpdRoundsEnabled && !isSuper) {
+                            FeatureLockedPlaceholder("Progress Notes", onBack = { navController.popBackStack() })
+                        } else {
+                            DoctorProgressNotesScreen(uiState = uiState, onBack = { navController.popBackStack() }, onAddNote = { viewModel.addProgressNote(it) })
+                        }
                     }
                     composable(DoctorRoutes.DOCTOR_ROUNDS) {
-                        DoctorRoundsScreen(
-                            uiState = uiState,
-                            onBack = { navController.popBackStack() },
-                            onAddNote = { navController.navigate(DoctorRoutes.PROGRESS_NOTES) },
-                            onUpdatePlan = { navController.navigate(DoctorRoutes.treatmentPlan(it)) },
-                            onMarkCompleted = { viewModel.markRoundCompleted(it) }
-                        )
+                        if (!cfg.doctorIpdRoundsEnabled && !isSuper) {
+                            FeatureLockedPlaceholder("Doctor Rounds", onBack = { navController.popBackStack() })
+                        } else {
+                            DoctorRoundsScreen(
+                                uiState = uiState,
+                                onBack = { navController.popBackStack() },
+                                onAddNote = { navController.navigate(DoctorRoutes.PROGRESS_NOTES) },
+                                onUpdatePlan = { navController.navigate(DoctorRoutes.treatmentPlan(it)) },
+                                onMarkCompleted = { viewModel.markRoundCompleted(it) }
+                            )
+                        }
                     }
                     composable(DoctorRoutes.LAB_ORDERS) {
-                        DoctorLabOrdersScreen(uiState = uiState, onBack = { navController.popBackStack() }, onSubmitOrder = { viewModel.submitLabOrder(it) })
+                        if (!cfg.doctorLabOrdersEnabled && !isSuper) {
+                            FeatureLockedPlaceholder("Lab Test Orders", onBack = { navController.popBackStack() })
+                        } else {
+                            DoctorLabOrdersScreen(uiState = uiState, onBack = { navController.popBackStack() }, onSubmitOrder = { viewModel.submitLabOrder(it) })
+                        }
                     }
                     composable(DoctorRoutes.LAB_REVIEW) {
-                        DoctorLabReportsReviewScreen(uiState = uiState, onBack = { navController.popBackStack() }, onReviewReport = { id, r -> viewModel.reviewLabReport(id, r) }, onToast = { viewModel.showToast(it) })
+                        if (!cfg.doctorLabOrdersEnabled && !isSuper) {
+                            FeatureLockedPlaceholder("Lab Reports Review", onBack = { navController.popBackStack() })
+                        } else {
+                            DoctorLabReportsReviewScreen(uiState = uiState, onBack = { navController.popBackStack() }, onReviewReport = { id, r -> viewModel.reviewLabReport(id, r) }, onToast = { viewModel.showToast(it) })
+                        }
                     }
                     composable(DoctorRoutes.NURSE_INSTRUCTIONS) {
-                        DoctorNurseInstructionsScreen(uiState = uiState, onBack = { navController.popBackStack() }, onSendInstruction = { viewModel.addNurseInstruction(it) })
+                        if (!cfg.doctorNurseOrdersEnabled && !isSuper) {
+                            FeatureLockedPlaceholder("Nurse Instructions", onBack = { navController.popBackStack() })
+                        } else {
+                            DoctorNurseInstructionsScreen(uiState = uiState, onBack = { navController.popBackStack() }, onSendInstruction = { viewModel.addNurseInstruction(it) })
+                        }
                     }
                     composable(DoctorRoutes.PATIENT_VITALS) {
                         DoctorPatientVitalsScreen(uiState = uiState, onBack = { navController.popBackStack() })
@@ -330,15 +404,41 @@ fun DoctorPanelHost(
                         DoctorFollowUpsScreen(uiState = uiState, onBack = { navController.popBackStack() }, onToast = { viewModel.showToast(it) })
                     }
                     composable(DoctorRoutes.SCHEDULE) {
-                        DoctorScheduleScreen(uiState = uiState, onBack = { navController.popBackStack() }, onToggleDay = { viewModel.toggleDoctorScheduleDay(it) }, onToast = { viewModel.showToast(it) })
+                        if (!cfg.doctorScheduleLeaveEnabled && !isSuper) {
+                            FeatureLockedPlaceholder("Doctor Schedule", onBack = { navController.popBackStack() })
+                        } else {
+                            DoctorScheduleScreen(uiState = uiState, onBack = { navController.popBackStack() }, onToggleDay = { viewModel.toggleDoctorScheduleDay(it) }, onToast = { viewModel.showToast(it) })
+                        }
                     }
                     composable(DoctorRoutes.LEAVE) {
-                        DoctorLeaveManagementScreen(uiState = uiState, onBack = { navController.popBackStack() }) { t, s, e, r ->
-                            viewModel.submitLeaveRequest(uiState.doctorProfile.fullName, "Doctor", t, s, e, r)
+                        if (!cfg.doctorScheduleLeaveEnabled && !isSuper) {
+                            FeatureLockedPlaceholder("Leave Management", onBack = { navController.popBackStack() })
+                        } else {
+                            DoctorLeaveManagementScreen(uiState = uiState, onBack = { navController.popBackStack() }) { t, s, e, r ->
+                                viewModel.submitLeaveRequest(uiState.doctorProfile.fullName, "Doctor", t, s, e, r)
+                            }
                         }
                     }
                     composable(DoctorRoutes.CONSULT_HISTORY) {
                         DoctorConsultationHistoryScreen(uiState = uiState, onBack = { navController.popBackStack() })
+                    }
+                    composable(DoctorRoutes.CHAT) {
+                        HospitalChatScreen(
+                            messages = uiState.chatMessages,
+                            currentUid = uiState.signedInUserId,
+                            senderDisplayName = uiState.doctorProfile.fullName,
+                            senderRole = "DOCTOR",
+                            isMainAdmin = uiState.isMainAdmin,
+                            chatEnabled = cfg.liveChatEnabled,
+                            initialChannel = ChatChannel.DOCTOR_NURSE,
+                            onBack = { navController.popBackStack() },
+                            onOpenDrawer = if (isWide) null else ({ scope.launch { drawerState.open() } }),
+                            onSendMessage = { ch, text, pinned ->
+                                viewModel.sendHospitalChatMessage(ch, uiState.doctorProfile.fullName, "DOCTOR", text, pinned)
+                            },
+                            onTogglePin = { id, p -> viewModel.togglePinChatMessage(id, p) },
+                            onDeleteMessage = { id -> viewModel.deleteChatMessage(id) }
+                        )
                     }
                     composable(DoctorRoutes.NOTIFICATIONS) {
                         Scaffold(topBar = {
@@ -398,14 +498,16 @@ fun DoctorPanelHost(
                     Image(painter = painterResource(id = R.drawable.ic_medicare_logo_1795682684632), contentDescription = "Logo", contentScale = ContentScale.Crop, modifier = Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)))
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
-                        Text("MediCare Doctor", style = MaterialTheme.typography.titleMedium, color = MediTeal, fontWeight = FontWeight.Bold)
-                        Text(uiState.doctorProfile.fullName, style = MaterialTheme.typography.labelSmall)
+                        Text("MediCare Doctor", style = MaterialTheme.typography.titleMedium, color = DocSapphireDeep, fontWeight = FontWeight.Bold)
+                        Text("${uiState.doctorProfile.fullName} • EMR Pro", style = MaterialTheme.typography.labelSmall, color = DocEmeraldHero)
                     }
                 }
-                OutlinedButton(onClick = onSwitchPortal, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), shape = RoundedCornerShape(10.dp)) {
-                    Icon(Icons.Default.SwapHoriz, null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Switch Hospital Portal")
+                if (!isLockedApk) {
+                    OutlinedButton(onClick = onSwitchPortal, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), shape = RoundedCornerShape(10.dp)) {
+                        Icon(Icons.Default.SwapHoriz, null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Switch Hospital Portal")
+                    }
                 }
                 HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
                 sidebarItems.forEach { item ->
@@ -429,5 +531,6 @@ fun DoctorPanelHost(
         } else {
             contentBlock()
         }
+    }
     }
 }

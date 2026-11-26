@@ -24,6 +24,9 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.R
 import com.example.data.StaffRole
+import com.example.data.firebase.ChatChannel
+import com.example.ui.components.FeatureLockedPlaceholder
+import com.example.ui.components.HospitalChatScreen
 import com.example.ui.components.MediCareCard
 import com.example.ui.components.MediCareTopBar
 import com.example.ui.components.StatusPill
@@ -59,6 +62,7 @@ object StaffRoutes {
     const val LEAVE = "staff_leave"
     const val EMERGENCY_ALERTS = "staff_emergency_alerts"
     const val NOTIFICATIONS = "staff_notifications"
+    const val CHAT = "staff_chat"
     const val HEAD_NURSE_HUB = "staff_head_nurse_hub"
     const val PROFILE = "staff_profile"
     const val SETTINGS = "staff_settings"
@@ -74,6 +78,18 @@ fun StaffPanelHost(
     uiState: HmsSuiteUiState,
     onSwitchPortal: () -> Unit
 ) {
+    val cfg = uiState.featureConfig
+    val isSuper = uiState.isMainAdmin
+    val isLockedApk = uiState.lockedPanel != "ALL"
+
+    if (!cfg.staffPanelEnabled && !isSuper) {
+        FeatureLockedPlaceholder(
+            featureTitle = "Nurse & Staff Panel",
+            onBack = if (!isLockedApk) onSwitchPortal else null
+        )
+        return
+    }
+
     val navController = rememberNavController()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val snackbarHostState = remember { SnackbarHostState() }
@@ -89,17 +105,26 @@ fun StaffPanelHost(
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
 
-    val sidebarItems = remember(uiState.staffRole) {
+    val sidebarItems = remember(uiState.staffRole, cfg, isSuper) {
         buildList {
             add(StaffNavItem("Dashboard", StaffRoutes.DASHBOARD, Icons.Outlined.Dashboard))
+            if (cfg.liveChatEnabled || isSuper) {
+                add(StaffNavItem("Live Team Chat", StaffRoutes.CHAT, Icons.Filled.Forum))
+            }
             add(StaffNavItem("My Duty", StaffRoutes.MY_DUTY, Icons.Outlined.WorkHistory))
             add(StaffNavItem("Shift Schedule", StaffRoutes.SHIFT_SCHEDULE, Icons.Outlined.Schedule))
             add(StaffNavItem("Patient Assignment", StaffRoutes.PATIENT_ASSIGNMENT, Icons.Outlined.AssignmentInd))
-            add(StaffNavItem("Ward & Bed Management", StaffRoutes.BED_MANAGEMENT, Icons.Outlined.Bed))
+            if (cfg.staffBedManagementEnabled || isSuper) {
+                add(StaffNavItem("Ward & Bed Management", StaffRoutes.BED_MANAGEMENT, Icons.Outlined.Bed))
+            }
             add(StaffNavItem("IPD Patients", StaffRoutes.IPD_PATIENTS, Icons.Outlined.LocalHospital))
-            add(StaffNavItem("Patient Vitals", StaffRoutes.PATIENT_VITALS, Icons.Outlined.MonitorHeart))
-            add(StaffNavItem("Vitals Entry", StaffRoutes.VITALS_ENTRY, Icons.Outlined.AddChart))
-            add(StaffNavItem("Medication MAR", StaffRoutes.MEDICATION, Icons.Outlined.Medication))
+            if (cfg.staffVitalsEnabled || isSuper) {
+                add(StaffNavItem("Patient Vitals", StaffRoutes.PATIENT_VITALS, Icons.Outlined.MonitorHeart))
+                add(StaffNavItem("Vitals Entry", StaffRoutes.VITALS_ENTRY, Icons.Outlined.AddChart))
+            }
+            if (cfg.staffMedicationEnabled || isSuper) {
+                add(StaffNavItem("Medication MAR", StaffRoutes.MEDICATION, Icons.Outlined.Medication))
+            }
             add(StaffNavItem("Doctor Instructions", StaffRoutes.DOCTOR_INSTRUCTIONS, Icons.Outlined.FactCheck))
             add(StaffNavItem("Nursing Notes", StaffRoutes.NURSING_NOTES, Icons.Outlined.NoteAlt))
             add(StaffNavItem("Care Checklist", StaffRoutes.CARE_CHECKLIST, Icons.Outlined.Checklist))
@@ -109,8 +134,10 @@ fun StaffPanelHost(
             add(StaffNavItem("Discharge Assistance", StaffRoutes.DISCHARGE_ASSIST, Icons.Outlined.ExitToApp))
             add(StaffNavItem("Attendance & Roster", StaffRoutes.ATTENDANCE_ROSTER, Icons.Outlined.EventAvailable))
             add(StaffNavItem("Leave Management", StaffRoutes.LEAVE, Icons.Outlined.BeachAccess))
-            add(StaffNavItem("Emergency Alerts", StaffRoutes.EMERGENCY_ALERTS, Icons.Outlined.WarningAmber))
-            if (uiState.staffRole == StaffRole.HEAD_NURSE) {
+            if (cfg.staffEmergencyAlertsEnabled || isSuper) {
+                add(StaffNavItem("Emergency Alerts", StaffRoutes.EMERGENCY_ALERTS, Icons.Outlined.WarningAmber))
+            }
+            if (uiState.staffRole == StaffRole.HEAD_NURSE && (cfg.staffHeadNurseEnabled || isSuper)) {
                 add(StaffNavItem("Head Nurse Console", StaffRoutes.HEAD_NURSE_HUB, Icons.Filled.SupervisorAccount))
             }
             add(StaffNavItem("Notifications", StaffRoutes.NOTIFICATIONS, Icons.Outlined.Notifications))
@@ -124,7 +151,7 @@ fun StaffPanelHost(
             Triple("Home", StaffRoutes.DASHBOARD, Icons.Filled.Home),
             Triple("Patients", StaffRoutes.PATIENT_ASSIGNMENT, Icons.Filled.People),
             Triple("Tasks", StaffRoutes.CARE_CHECKLIST, Icons.Filled.Checklist),
-            Triple("Duty", StaffRoutes.MY_DUTY, Icons.Filled.WorkHistory),
+            Triple("Chat", StaffRoutes.CHAT, Icons.Filled.Forum),
             Triple("Profile", StaffRoutes.PROFILE, Icons.Filled.Person)
         )
     }
@@ -163,6 +190,7 @@ fun StaffPanelHost(
                 ) {
                     composable(StaffRoutes.LOGIN) {
                         StaffLoginScreen(
+                            showSwitchPortal = !isLockedApk,
                             onLogin = { role ->
                                 viewModel.loginStaff(role) {
                                     navController.navigate(StaffRoutes.DASHBOARD) { popUpTo(StaffRoutes.LOGIN) { inclusive = true } }
@@ -234,17 +262,29 @@ fun StaffPanelHost(
                         StaffPatientDetailsScreen(pt = pt, uiState = uiState, onBack = { navController.popBackStack() }, onRecordVitals = { navController.navigate(StaffRoutes.VITALS_ENTRY) })
                     }
                     composable(StaffRoutes.PATIENT_VITALS) {
-                        DoctorPatientVitalsScreen(uiState = uiState, onBack = { navController.popBackStack() })
+                        if (!cfg.staffVitalsEnabled && !isSuper) {
+                            FeatureLockedPlaceholder("Patient Vitals", onBack = { navController.popBackStack() })
+                        } else {
+                            DoctorPatientVitalsScreen(uiState = uiState, onBack = { navController.popBackStack() })
+                        }
                     }
                     composable(StaffRoutes.VITALS_ENTRY) {
-                        StaffVitalsEntryScreen(uiState = uiState, onBack = { navController.popBackStack() }, onSaveVitals = { viewModel.recordVitals(it) })
+                        if (!cfg.staffVitalsEnabled && !isSuper) {
+                            FeatureLockedPlaceholder("Vitals Entry", onBack = { navController.popBackStack() })
+                        } else {
+                            StaffVitalsEntryScreen(uiState = uiState, onBack = { navController.popBackStack() }, onSaveVitals = { viewModel.recordVitals(it) })
+                        }
                     }
                     composable(StaffRoutes.MEDICATION) {
-                        StaffMedicationScreen(
-                            uiState = uiState,
-                            onOpenDrawer = if (isWide) null else ({ scope.launch { drawerState.open() } }),
-                            onUpdateMedStatus = { id, st, note -> viewModel.updateMedicationStatus(id, st, note) }
-                        )
+                        if (!cfg.staffMedicationEnabled && !isSuper) {
+                            FeatureLockedPlaceholder("Medication MAR", onBack = { navController.popBackStack() })
+                        } else {
+                            StaffMedicationScreen(
+                                uiState = uiState,
+                                onOpenDrawer = if (isWide) null else ({ scope.launch { drawerState.open() } }),
+                                onUpdateMedStatus = { id, st, note -> viewModel.updateMedicationStatus(id, st, note) }
+                            )
+                        }
                     }
                     composable(StaffRoutes.DOCTOR_INSTRUCTIONS) {
                         StaffDoctorInstructionsScreen(uiState = uiState, onBack = { navController.popBackStack() }) { id, st, n ->
@@ -274,7 +314,11 @@ fun StaffPanelHost(
                         )
                     }
                     composable(StaffRoutes.BED_MANAGEMENT) {
-                        StaffWardBedManagementScreen(uiState = uiState, onBack = { navController.popBackStack() }, onUpdateBedStatus = { id, st -> viewModel.updateBedStatus(id, st) })
+                        if (!cfg.staffBedManagementEnabled && !isSuper) {
+                            FeatureLockedPlaceholder("Ward & Bed Management", onBack = { navController.popBackStack() })
+                        } else {
+                            StaffWardBedManagementScreen(uiState = uiState, onBack = { navController.popBackStack() }, onUpdateBedStatus = { id, st -> viewModel.updateBedStatus(id, st) })
+                        }
                     }
                     composable(StaffRoutes.PATIENT_TRANSFER) {
                         StaffPatientTransferScreen(
@@ -302,10 +346,42 @@ fun StaffPanelHost(
                         }
                     }
                     composable(StaffRoutes.EMERGENCY_ALERTS) {
-                        StaffEmergencyAlertsScreen(uiState = uiState, onBack = { navController.popBackStack() }, onUpdateAlert = { id, st, n -> viewModel.updateEmergencyAlert(id, st, n) })
+                        if (!cfg.staffEmergencyAlertsEnabled && !isSuper) {
+                            FeatureLockedPlaceholder("Emergency Alerts", onBack = { navController.popBackStack() })
+                        } else {
+                            StaffEmergencyAlertsScreen(uiState = uiState, onBack = { navController.popBackStack() }, onUpdateAlert = { id, st, n -> viewModel.updateEmergencyAlert(id, st, n) })
+                        }
                     }
                     composable(StaffRoutes.HEAD_NURSE_HUB) {
-                        HeadNurseManagementScreen(uiState = uiState, onBack = { navController.popBackStack() }, onAssignWardShift = { id, w, s -> viewModel.assignNurseWardShift(id, w, s) })
+                        if (!cfg.staffHeadNurseEnabled && !isSuper) {
+                            FeatureLockedPlaceholder("Head Nurse Console", onBack = { navController.popBackStack() })
+                        } else {
+                            HeadNurseManagementScreen(uiState = uiState, onBack = { navController.popBackStack() }, onAssignWardShift = { id, w, s -> viewModel.assignNurseWardShift(id, w, s) })
+                        }
+                    }
+                    composable(StaffRoutes.CHAT) {
+                        val senderName = when (uiState.staffRole) {
+                            StaffRole.NURSE -> "Nurse Priya Nair"
+                            StaffRole.HEAD_NURSE -> "Sr. Kavita Rao"
+                            StaffRole.HOSPITAL_STAFF -> "Anil Deshmukh"
+                        }
+                        HospitalChatScreen(
+                            messages = uiState.chatMessages,
+                            currentUid = uiState.signedInUserId,
+                            senderDisplayName = senderName,
+                            senderRole = if (uiState.staffRole == StaffRole.HOSPITAL_STAFF) "STAFF" else "NURSE",
+                            isMainAdmin = uiState.isMainAdmin,
+                            chatEnabled = cfg.liveChatEnabled,
+                            initialChannel = ChatChannel.DOCTOR_NURSE,
+                            onBack = { navController.popBackStack() },
+                            onOpenDrawer = if (isWide) null else ({ scope.launch { drawerState.open() } }),
+                            onSendMessage = { ch, text, pinned ->
+                                val roleCode = if (uiState.staffRole == StaffRole.HOSPITAL_STAFF) "STAFF" else "NURSE"
+                                viewModel.sendHospitalChatMessage(ch, senderName, roleCode, text, pinned)
+                            },
+                            onTogglePin = { id, p -> viewModel.togglePinChatMessage(id, p) },
+                            onDeleteMessage = { id -> viewModel.deleteChatMessage(id) }
+                        )
                     }
                     composable(StaffRoutes.NOTIFICATIONS) {
                         Scaffold(topBar = { MediCareTopBar("Staff Notifications", onBack = { navController.popBackStack() }) }) { p ->
@@ -363,10 +439,12 @@ fun StaffPanelHost(
                         Text(uiState.staffRole.label, style = MaterialTheme.typography.labelSmall)
                     }
                 }
-                OutlinedButton(onClick = onSwitchPortal, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), shape = RoundedCornerShape(10.dp)) {
-                    Icon(Icons.Default.SwapHoriz, null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Switch Hospital Portal")
+                if (!isLockedApk) {
+                    OutlinedButton(onClick = onSwitchPortal, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), shape = RoundedCornerShape(10.dp)) {
+                        Icon(Icons.Default.SwapHoriz, null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Switch Hospital Portal")
+                    }
                 }
                 HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
                 sidebarItems.forEach { item ->

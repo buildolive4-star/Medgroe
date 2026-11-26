@@ -37,6 +37,7 @@ import kotlin.random.Random
 // Page 1: Staff Login (3 Role-Based Entry: Nurse / Head Nurse / Hospital Staff)
 @Composable
 fun StaffLoginScreen(
+    showSwitchPortal: Boolean = true,
     onLogin: (StaffRole) -> Unit,
     onOtpLogin: (StaffRole) -> Unit,
     onSwitchPortal: () -> Unit
@@ -55,7 +56,9 @@ fun StaffLoginScreen(
             Column(modifier = Modifier.fillMaxSize().statusBarsPadding().padding(20.dp), verticalArrangement = Arrangement.SpaceBetween) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     StatusPill("MediCare Staff & Nursing", Color.White.copy(0.2f), Color.White)
-                    TextButton(onClick = onSwitchPortal) { Text("Switch Portal", color = Color.White, fontWeight = FontWeight.SemiBold) }
+                    if (showSwitchPortal) {
+                        TextButton(onClick = onSwitchPortal) { Text("Switch Portal", color = Color.White, fontWeight = FontWeight.SemiBold) }
+                    }
                 }
                 Column {
                     Text("Nurse & Staff Login", style = MaterialTheme.typography.headlineMedium, color = Color.White, fontWeight = FontWeight.Bold)
@@ -179,11 +182,24 @@ fun StaffDashboardScreen(
                         Text("Cardiac Wing • Morning Shift (7AM–3PM)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                IconButton(onClick = { onNavigate(StaffRoutes.EMERGENCY_ALERTS) }) {
-                    BadgedBox(badge = { if (activeAlerts > 0) Badge(containerColor = MediDanger) { Text("$activeAlerts") } }) {
-                        Icon(Icons.Filled.WarningAmber, contentDescription = "Emergency Alerts", tint = MediDanger)
+                Row {
+                    if (uiState.featureConfig.liveChatEnabled || uiState.isMainAdmin) {
+                        IconButton(onClick = { onNavigate(StaffRoutes.CHAT) }) {
+                            Icon(Icons.Filled.Forum, contentDescription = "Live Team Chat", tint = MediTeal)
+                        }
+                    }
+                    IconButton(onClick = { onNavigate(StaffRoutes.EMERGENCY_ALERTS) }) {
+                        BadgedBox(badge = { if (activeAlerts > 0) Badge(containerColor = MediDanger) { Text("$activeAlerts") } }) {
+                            Icon(Icons.Filled.WarningAmber, contentDescription = "Emergency Alerts", tint = MediDanger)
+                        }
                     }
                 }
+            }
+        }
+
+        if (uiState.featureConfig.hospitalNoticeBanner.isNotBlank()) {
+            item {
+                AdminBroadcastBanner(noticeText = uiState.featureConfig.hospitalNoticeBanner)
             }
         }
 
@@ -249,15 +265,18 @@ fun StaffDashboardScreen(
         // Quick Module Chips
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val quick = listOf(
-                    "Medication MAR" to StaffRoutes.MEDICATION,
-                    "Dr. Instructions" to StaffRoutes.DOCTOR_INSTRUCTIONS,
-                    "Care Checklist" to StaffRoutes.CARE_CHECKLIST,
-                    "Nursing Notes" to StaffRoutes.NURSING_NOTES,
-                    "Admission Assist" to StaffRoutes.ADMISSION_ASSIST,
-                    "Transfer" to StaffRoutes.PATIENT_TRANSFER,
-                    "Discharge Assist" to StaffRoutes.DISCHARGE_ASSIST
-                )
+                val quick = buildList {
+                    if (uiState.featureConfig.liveChatEnabled || uiState.isMainAdmin) {
+                        add("Live Team Chat" to StaffRoutes.CHAT)
+                    }
+                    add("Medication MAR" to StaffRoutes.MEDICATION)
+                    add("Dr. Instructions" to StaffRoutes.DOCTOR_INSTRUCTIONS)
+                    add("Care Checklist" to StaffRoutes.CARE_CHECKLIST)
+                    add("Nursing Notes" to StaffRoutes.NURSING_NOTES)
+                    add("Admission Assist" to StaffRoutes.ADMISSION_ASSIST)
+                    add("Transfer" to StaffRoutes.PATIENT_TRANSFER)
+                    add("Discharge Assist" to StaffRoutes.DISCHARGE_ASSIST)
+                }
                 items(quick) { (label, route) ->
                     AssistChip(onClick = { onNavigate(route) }, label = { Text(label) })
                 }

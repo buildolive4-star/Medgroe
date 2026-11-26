@@ -15,4 +15,8 @@
     <string name="action_emergency_call">Call Emergency</string>
     <string name="action_request_ambulance">Request Ambulance</string>
     <string name="demo_mode_badge">Prototype Demo Mode</string>
+    <string name="panel_label_patient">MediCare Patient</string>
+    <string name="panel_label_doctor">MediCare Doctor</string>
+    <string name="panel_label_staff">MediCare Nurse</string>
+    <string name="panel_label_admin">MediCare Admin</string>
 </resources>

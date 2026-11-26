@@ -49,6 +49,7 @@ object MediCareRoutes {
     const val HELP_SUPPORT = "help_support"
     const val SETTINGS = "settings"
     const val EMERGENCY_SERVICES = "emergency_services"
+    const val LIVE_CHAT = "live_chat"
 
     fun doctorDetails(doctorId: String) = "doctor_details/$doctorId"
     fun appointmentBooking(doctorId: String = "doc_1") = "appointment_booking/$doctorId"

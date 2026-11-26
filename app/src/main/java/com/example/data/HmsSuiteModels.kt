@@ -63,7 +63,8 @@ data class DoctorAccountProfile(
     val opdTiming: String,
     val mobile: String,
     val email: String,
-    val shiftStatus: String = "On Duty • Morning OPD"
+    val shiftStatus: String = "On Duty • Morning OPD",
+    val clinicAddress: String = "MediCare Multi-Specialty Hospital, MG Road, Bengaluru"
 )
 
 data class DoctorOpdItem(

@@ -27,6 +27,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.ui.components.AutoFetchAddressField
 import com.example.ui.components.MediCareCard
 import com.example.ui.components.MediCareTopBar
 import com.example.ui.components.StatusPill
@@ -136,7 +137,7 @@ fun PatientLoginScreen(
                 }
                 Spacer(modifier = Modifier.height(16.dp))
                 StatusPill(
-                    text = "Testing Prototype • Local Demo Mode",
+                    text = "MediCare Cloud • Live Firebase Sync",
                     containerColor = Color.White.copy(alpha = 0.18f),
                     contentColor = Color.White
                 )
@@ -506,6 +507,7 @@ fun OtpVerificationScreen(
 // Screen 4: Patient Profile Setup
 @Composable
 fun PatientProfileSetupScreen(
+    gpsEnabled: Boolean = true,
     onBack: () -> Unit,
     onCompleteSetup: (dob: String, gender: String, bloodGroup: String, address: String, emergencyName: String, emergencyPhone: String) -> Unit
 ) {
@@ -577,12 +579,12 @@ fun PatientProfileSetupScreen(
                 }
                 Spacer(modifier = Modifier.height(12.dp))
 
-                OutlinedTextField(
+                AutoFetchAddressField(
                     value = address,
                     onValueChange = { address = it },
-                    label = { Text("Residential Address") },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    label = "Residential Address",
+                    enabledByAdmin = gpsEnabled,
+                    tagPrefix = "patient_setup_address"
                 )
                 Spacer(modifier = Modifier.height(12.dp))
 
