@@ -106,12 +106,16 @@ fun onGoogleSignInClicked(
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
     scope: CoroutineScope,
-    onAuthCancelled: () -> Unit = {}
+    onAuthCancelled: (String) -> Unit = {}
 ) {
     val clientId = try {
         context.getString(R.string.default_web_client_id)
     } catch (_: Exception) {
-        onAuthError("Google Sign-In configuration missing: default_web_client_id not found")
+        onAuthError("Google Sign-In configuration missing: default_web_client_id not found. Re-download google-services.json from Firebase after enabling Google Auth + SHA-1.")
+        return
+    }
+    if (clientId.isBlank()) {
+        onAuthError("Google Sign-In Web Client ID is empty in google-services.json.")
         return
     }
     val activity = context.findActivity()
@@ -129,14 +133,23 @@ fun onGoogleSignInClicked(
             val cred = credentialManager.getCredential(activity, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
-                onAuthSuccess()
+                val result = Firebase.auth.signInWithCredential(
+                    GoogleAuthProvider.getCredential(token, null)
+                ).await()
+                if (result.user != null) {
+                    onAuthSuccess()
+                } else {
+                    onAuthError("Firebase Sign-In returned an empty user session. Please try again.")
+                }
             } else {
                 onAuthError("Unexpected credential type received from Google Sign-In.")
             }
         } catch (e: GetCredentialCancellationException) {
-            Log.w(AUTH_TAG, "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
-            onAuthCancelled()
+            val reason = e.errorMessage?.toString()?.takeIf { it.isNotBlank() }
+                ?: e.message?.takeIf { it.isNotBlank() }
+                ?: "Sign-in was cancelled"
+            Log.w(AUTH_TAG, "Google Sign-In flow cancelled or dismissed: $reason (pkg=${context.packageName})", e)
+            onAuthCancelled("Google Sign-In could not finish ($reason). If you picked an account, re-download google-services.json from Firebase (medgrow-7e46d) after SHA-1 sync & update GOOGLE_SERVICES_JSON secret.")
         } catch (e: Exception) {
             Log.e(AUTH_TAG, "Google Sign-In failed", e)
             onAuthError(e.localizedMessage ?: "Google Sign-In failed. Please try again.")
@@ -170,8 +183,9 @@ fun GoogleSignInButton(
                     onAuthError(msg)
                 },
                 scope = scope,
-                onAuthCancelled = {
+                onAuthCancelled = { msg ->
                     isLoading = false
+                    onAuthError(msg)
                 }
             )
         },

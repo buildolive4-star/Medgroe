@@ -64,9 +64,9 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun MediCareRootApp(aliasPortalFlow: StateFlow<ActivePortal?>) {
-    val auth = Firebase.auth
-    val currentUser by auth.authStateFlow()
-        .collectAsStateWithLifecycle(initialValue = auth.currentUser)
+    val auth = remember { Firebase.auth }
+    val authFlow = remember(auth) { auth.authStateFlow() }
+    val currentUser by authFlow.collectAsStateWithLifecycle(initialValue = auth.currentUser)
     val aliasPortal by aliasPortalFlow.collectAsStateWithLifecycle()
 
     val user = currentUser

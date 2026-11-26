@@ -101,18 +101,60 @@ jobs:
               print(f"Verified Firebase client entry already present for {target}.")
           PY
 
-      - name: Restore or generate debug keystore
+      - name: Restore debug keystore & verify Firebase OAuth SHA-1
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+          TARGET_APP_ID: ${{ matrix.app_id }}
         run: |
           if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
-            printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 -d > debug.keystore
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > debug.keystore
+            echo "Restored debug.keystore from DEBUG_KEYSTORE_BASE64 secret."
+          elif [ -f debug.keystore.base64 ]; then
+            tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore
+            echo "Restored debug.keystore from repository debug.keystore.base64."
           elif [ ! -f debug.keystore ]; then
             keytool -genkey -v -keystore debug.keystore \
               -storepass android -alias androiddebugkey \
               -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
           fi
+
+          KEYSTORE_SHA1="$(keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -m1 'SHA1:' | sed -E 's/.*SHA1:[[:space:]]*//' | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          echo "Active debug.keystore SHA-1 (normalized): $KEYSTORE_SHA1"
+
+          KEYSTORE_SHA1="$KEYSTORE_SHA1" TARGET_APP_ID="$TARGET_APP_ID" python3 - <<'PY'
+          import json, os, sys
+          sha1 = os.environ["KEYSTORE_SHA1"].strip().lower()
+          target = os.environ["TARGET_APP_ID"].strip()
+          with open("app/google-services.json", "r", encoding="utf-8") as f:
+              data = json.load(f)
+          project_id = data.get("project_info", {}).get("project_id", "UNKNOWN")
+          clients = data.get("client", [])
+          matched = [
+              c for c in clients
+              if c.get("client_info", {}).get("android_client_info", {}).get("package_name") == target
+          ]
+          if not matched:
+              print(f"ERROR: Package '{target}' not found in google-services.json (project={project_id}).")
+              sys.exit(1)
+          oauth_clients = matched[0].get("oauth_client", [])
+          has_web_client = any(o.get("client_type") == 3 for o in oauth_clients)
+          cert_hashes = [
+              o.get("android_info", {}).get("certificate_hash", "").strip().lower()
+              for o in oauth_clients if o.get("client_type") == 1
+          ]
+          print(f"Firebase project_id: {project_id}")
+          print(f"Matched package: {target}")
+          print(f"Web OAuth client (client_type=3) present: {has_web_client}")
+          print(f"Registered Android SHA-1 hashes in google-services.json: {cert_hashes}")
+          if not has_web_client:
+              print("ERROR: google-services.json is missing Web OAuth Client (client_type=3)! Re-download google-services.json from Firebase Console AFTER enabling Google Sign-In and adding SHA-1, then update GOOGLE_SERVICES_JSON secret.")
+              sys.exit(1)
+          if sha1 not in cert_hashes:
+              print(f"ERROR: APK signing SHA-1 ({sha1}) does NOT match google-services.json certificate_hash ({cert_hashes})! Re-download google-services.json AFTER adding SHA-1 in Firebase Console and update GOOGLE_SERVICES_JSON secret.")
+              sys.exit(1)
+          print("VERIFIED: google-services.json matches APK package, SHA-1, and Web OAuth client!")
+          PY
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
