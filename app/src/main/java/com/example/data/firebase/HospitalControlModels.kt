@@ -58,6 +58,14 @@ data class HospitalFeatureConfig(
     val liveChatEnabled: Boolean = true,
     val gpsAutofetchEnabled: Boolean = true,
     val hospitalNoticeBanner: String = "",
+
+    // Admin-Controlled Patient Alert & Messaging Channels (WhatsApp / SMS / In-App)
+    val alertWhatsAppEnabled: Boolean = true,
+    val alertSmsEnabled: Boolean = true,
+    val alertInAppEnabled: Boolean = true,
+    val autoSendTokenAlert: Boolean = true,
+    val autoSendFollowUpReminders: Boolean = true,
+
     val updatedByEmail: String = MAIN_ADMIN_EMAIL,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )

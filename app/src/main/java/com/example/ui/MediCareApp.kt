@@ -91,7 +91,7 @@ fun MediCareApp(
 
     val primaryTabs = remember {
         listOf(
-            BottomNavTab(MediCareRoutes.DASHBOARD, "Home", Icons.Filled.Home, Icons.Outlined.Home),
+            BottomNavTab(MediCareRoutes.DASHBOARD, "Queue", Icons.Filled.Groups, Icons.Outlined.Groups),
             BottomNavTab(MediCareRoutes.MY_APPOINTMENTS, "Visits", Icons.Filled.CalendarMonth, Icons.Outlined.CalendarMonth),
             BottomNavTab(MediCareRoutes.MEDICAL_RECORDS, "Records", Icons.Filled.FolderCopy, Icons.Outlined.FolderCopy),
             BottomNavTab(MediCareRoutes.LIVE_CHAT, "Chat", Icons.Filled.Forum, Icons.Outlined.Forum),
@@ -383,6 +383,7 @@ private fun MediCareNavHost(
     val isSuper = suiteState.isMainAdmin
     val isLockedApk = suiteState.lockedPanel != "ALL"
     val startDestination = if (uiState.isLoggedIn) MediCareRoutes.DASHBOARD else MediCareRoutes.LOGIN
+    var pendingDoctorSearchQuery by remember { mutableStateOf("") }
 
     NavHost(
         navController = navController,
@@ -453,18 +454,40 @@ private fun MediCareNavHost(
             )
         }
 
-        // 5. Patient Dashboard
+        // 5. Patient Dashboard (Queue-First + Big Search + Last Visited + Auto-Location Nearby Doctors)
         composable(MediCareRoutes.DASHBOARD) {
             PatientDashboardScreen(
                 uiState = uiState,
+                featureConfig = cfg,
                 noticeBanner = cfg.hospitalNoticeBanner,
                 chatEnabled = cfg.liveChatEnabled || isSuper,
+                gpsEnabled = cfg.gpsAutofetchEnabled || isSuper,
                 onOpenDrawer = onOpenDrawer,
                 onOpenNotifications = { navController.navigate(MediCareRoutes.NOTIFICATIONS) },
                 onOpenLiveChat = { navController.navigate(MediCareRoutes.LIVE_CHAT) },
                 onOpenProfile = { navController.navigate(MediCareRoutes.PATIENT_PROFILE) },
-                onBookDoctor = { navController.navigate(MediCareRoutes.DOCTOR_SEARCH) },
+                onBookDoctor = {
+                    pendingDoctorSearchQuery = ""
+                    navController.navigate(MediCareRoutes.DOCTOR_SEARCH)
+                },
+                onQuickBookDoctor = { docId ->
+                    viewModel.recordDoctorVisit(docId)
+                    navController.navigate(MediCareRoutes.appointmentBooking(docId))
+                },
+                onSearchDoctorsWithQuery = { q ->
+                    pendingDoctorSearchQuery = q
+                    navController.navigate(MediCareRoutes.DOCTOR_SEARCH)
+                },
+                onSelectDoctorFromSearch = { docId ->
+                    viewModel.recordDoctorVisit(docId)
+                    navController.navigate(MediCareRoutes.doctorDetails(docId))
+                },
+                onLocationDetecting = { viewModel.setLocationDetecting(it) },
+                onLocationDetected = { viewModel.onLocationDetected(it) },
+                onLocationDetectionFailed = { viewModel.onLocationDetectionFailed(it) },
                 onOpenOpdToken = { aptId -> navController.navigate(MediCareRoutes.opdToken(aptId)) },
+                onOpenOpdQueue = { aptId -> navController.navigate(MediCareRoutes.opdQueue(aptId)) },
+                onRefreshOpdQueue = { aptId -> viewModel.refreshOpdQueue(aptId) },
                 onOpenLabReports = { navController.navigate(MediCareRoutes.LAB_REPORTS) },
                 onOpenIpdDashboard = { navController.navigate(MediCareRoutes.IPD_DASHBOARD) },
                 onOpenAppointmentDetails = { aptId -> navController.navigate(MediCareRoutes.appointmentDetails(aptId)) },
@@ -480,7 +503,8 @@ private fun MediCareNavHost(
                         viewModel.showMessage("Showing your latest e-Prescription for MediCare Pharmacy")
                         navController.navigate(MediCareRoutes.prescriptionDetails(rxId))
                     }
-                }
+                },
+                onActionFeedback = { viewModel.showMessage(it) }
             )
         }
 
@@ -491,9 +515,16 @@ private fun MediCareNavHost(
             } else {
                 DoctorSearchScreen(
                     uiState = uiState,
+                    initialQuery = pendingDoctorSearchQuery,
                     onBack = { navController.popBackStack() },
-                    onDoctorClick = { id -> navController.navigate(MediCareRoutes.doctorDetails(id)) },
-                    onBookDoctor = { id -> navController.navigate(MediCareRoutes.appointmentBooking(id)) }
+                    onDoctorClick = { id ->
+                        viewModel.recordDoctorVisit(id)
+                        navController.navigate(MediCareRoutes.doctorDetails(id))
+                    },
+                    onBookDoctor = { id ->
+                        viewModel.recordDoctorVisit(id)
+                        navController.navigate(MediCareRoutes.appointmentBooking(id))
+                    }
                 )
             }
         }
@@ -505,7 +536,10 @@ private fun MediCareNavHost(
             DoctorDetailsScreen(
                 doctor = doctor,
                 onBack = { navController.popBackStack() },
-                onBookAppointment = { navController.navigate(MediCareRoutes.appointmentBooking(doctor.id)) }
+                onBookAppointment = {
+                    viewModel.recordDoctorVisit(doctor.id)
+                    navController.navigate(MediCareRoutes.appointmentBooking(doctor.id))
+                }
             )
         }
 
@@ -536,6 +570,9 @@ private fun MediCareNavHost(
             val apt = uiState.appointments.find { it.id == aptId } ?: uiState.appointments.first()
             AppointmentConfirmationScreen(
                 appointment = apt,
+                patientPhone = uiState.patientProfile.mobile,
+                featureConfig = cfg,
+                onActionFeedback = { viewModel.showMessage(it) },
                 onViewOpdToken = { navController.navigate(MediCareRoutes.opdToken(apt.id)) },
                 onGoToAppointments = {
                     navController.navigate(MediCareRoutes.MY_APPOINTMENTS) {
@@ -586,6 +623,8 @@ private fun MediCareNavHost(
                 OpdTokenScreen(
                     appointment = apt,
                     patientId = uiState.patientProfile.patientId,
+                    patientPhone = uiState.patientProfile.mobile,
+                    featureConfig = cfg,
                     onBack = { navController.popBackStack() },
                     onViewQueueStatus = { navController.navigate(MediCareRoutes.opdQueue(apt.id)) },
                     onActionFeedback = { viewModel.showMessage(it) }
@@ -602,6 +641,9 @@ private fun MediCareNavHost(
                 val apt = uiState.appointments.find { it.id == aptId } ?: uiState.appointments.first()
                 OpdQueueStatusScreen(
                     appointment = apt,
+                    patientPhone = uiState.patientProfile.mobile,
+                    featureConfig = cfg,
+                    onActionFeedback = { viewModel.showMessage(it) },
                     onBack = { navController.popBackStack() },
                     onRefreshQueue = { viewModel.refreshOpdQueue(apt.id) }
                 )

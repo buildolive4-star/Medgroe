@@ -76,7 +76,9 @@ private fun MediCareRootApp(aliasPortalFlow: StateFlow<ActivePortal?>) {
         }
     } else {
         val uid = user.uid
-        val displayName = user.displayName.orEmpty()
+        val displayName = user.displayName?.takeIf { it.isNotBlank() }
+            ?: user.phoneNumber?.takeIf { it.isNotBlank() }
+            ?: "MediCare User"
         val email = user.email.orEmpty()
 
         // Key entire authenticated composition and ViewModels by UID so sign-out or account

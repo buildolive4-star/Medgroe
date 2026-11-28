@@ -40,7 +40,7 @@ class MediCareFirestoreRepository(
 
     private fun requireUserId(): String =
         auth.currentUser?.uid
-            ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
+            ?: throw IllegalStateException("User must be signed in before accessing Firestore.")
 
     private fun sanitizeDocId(raw: String): String {
         val cleaned = raw.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(120)
@@ -84,12 +84,16 @@ class MediCareFirestoreRepository(
             path = docRef.path
             val existing = docRef.get().await()
             if (!existing.exists()) {
-                val resolvedName = user?.displayName?.takeIf { it.isNotBlank() } ?: defaultProfile.fullName
-                val resolvedEmail = user?.email?.takeIf { it.isNotBlank() } ?: defaultProfile.email
+                val resolvedName = user?.displayName?.takeIf { it.isNotBlank() }
+                    ?: user?.phoneNumber?.takeIf { it.isNotBlank() }
+                    ?: defaultProfile.fullName
+                val resolvedMobile = user?.phoneNumber?.takeIf { it.isNotBlank() }
+                    ?: defaultProfile.mobile
+                val resolvedEmail = user?.email?.takeIf { it.isNotBlank() } ?: ""
                 val payload = mapOf<String, Any?>(
                     "patientId" to defaultProfile.patientId.take(64),
                     "fullName" to resolvedName.take(120),
-                    "mobile" to defaultProfile.mobile.take(32),
+                    "mobile" to resolvedMobile.take(32),
                     "email" to resolvedEmail.take(160),
                     "dateOfBirth" to defaultProfile.dateOfBirth.take(40),
                     "gender" to defaultProfile.gender.take(32),
@@ -121,7 +125,7 @@ class MediCareFirestoreRepository(
             val updates = mutableMapOf<String, Any>(
                 "fullName" to profile.fullName.trim().ifBlank { "Patient" }.take(120),
                 "mobile" to profile.mobile.trim().take(32),
-                "email" to profile.email.trim().ifBlank { "patient@medicare.in" }.take(160),
+                "email" to profile.email.trim().take(160),
                 "dateOfBirth" to profile.dateOfBirth.trim().take(40),
                 "gender" to profile.gender.trim().take(32),
                 "bloodGroup" to profile.bloodGroup.trim().take(16),
@@ -684,6 +688,11 @@ class MediCareFirestoreRepository(
                 "staffHeadNurseEnabled" to config.staffHeadNurseEnabled,
                 "liveChatEnabled" to config.liveChatEnabled,
                 "gpsAutofetchEnabled" to config.gpsAutofetchEnabled,
+                "alertWhatsAppEnabled" to config.alertWhatsAppEnabled,
+                "alertSmsEnabled" to config.alertSmsEnabled,
+                "alertInAppEnabled" to config.alertInAppEnabled,
+                "autoSendTokenAlert" to config.autoSendTokenAlert,
+                "autoSendFollowUpReminders" to config.autoSendFollowUpReminders,
                 "hospitalNoticeBanner" to config.hospitalNoticeBanner.trim().take(400),
                 "updatedByEmail" to email.take(160),
                 "updatedAt" to FieldValue.serverTimestamp()

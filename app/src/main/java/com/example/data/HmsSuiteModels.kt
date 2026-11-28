@@ -83,7 +83,18 @@ data class DoctorOpdItem(
     val reason: String,
     val waitingMins: Int,
     val status: QueueStatus,
-    val isToday: Boolean = true
+    val isToday: Boolean = true,
+    val phone: String = "+91 98765 43210",
+    val lastBp: String = "124/80 mmHg",
+    val lastPulse: String = "76 bpm",
+    val lastSpo2: String = "99%",
+    val lastTemp: String = "98.4°F",
+    val chronicConditions: String = "Essential Hypertension (Managed)",
+    val currentMedications: String = "Telmisartan 40mg OD • Vitamin D3 Weekly",
+    val lastVisitDate: String = "18 Oct 2026",
+    val followUpDate: String = "26 Dec 2026",
+    val clinicName: String = "MediCare Heart & OPD Clinic",
+    val paymentStatus: String = "Paid • ₹900"
 )
 
 data class ConsultationRecord(

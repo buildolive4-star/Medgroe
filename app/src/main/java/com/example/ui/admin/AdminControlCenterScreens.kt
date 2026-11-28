@@ -357,6 +357,87 @@ fun AdminFeatureControlScreen(
                 }
             }
 
+            // Patient Alert & Messaging Channel Controls (Admin Controlled: WhatsApp / SMS / In-App)
+            MediCareCard(modifier = Modifier.fillMaxWidth()) {
+                val channelSummary = when {
+                    cfg.alertWhatsAppEnabled && cfg.alertSmsEnabled -> "WhatsApp + SMS Active"
+                    cfg.alertWhatsAppEnabled -> "WhatsApp Only"
+                    cfg.alertSmsEnabled -> "SMS Only"
+                    else -> "External Alerts Paused"
+                }
+                val pillBg = if (cfg.alertWhatsAppEnabled || cfg.alertSmsEnabled) MediSuccessBg else MediWarningBg
+                val pillFg = if (cfg.alertWhatsAppEnabled || cfg.alertSmsEnabled) MediSuccess else MediWarning
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Filled.NotificationsActive, contentDescription = null, tint = MediTeal)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            "Patient Alerts & Messaging",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    StatusPill(channelSummary, pillBg, pillFg)
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    "Control whether OPD Token numbers, Queue calls, Reminders, and Follow-Ups are sent via WhatsApp, SMS, or In-App notifications across all panels.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                FeatureToggleRow(
+                    title = "WhatsApp Alerts (Tokens & Follow-Ups)",
+                    subtitle = "Enable WhatsApp token updates, queue alerts & follow-up reminders",
+                    checked = cfg.alertWhatsAppEnabled,
+                    enabled = canEdit,
+                    switchTestTag = "admin_toggle_whatsapp"
+                ) {
+                    val next = cfg.copy(alertWhatsAppEnabled = it); cfg = next; onSaveFeatureConfig(next)
+                }
+                FeatureToggleRow(
+                    title = "SMS / Text Message Alerts",
+                    subtitle = "Enable SMS dispatch for token numbers, reminders & follow-ups",
+                    checked = cfg.alertSmsEnabled,
+                    enabled = canEdit,
+                    switchTestTag = "admin_toggle_sms"
+                ) {
+                    val next = cfg.copy(alertSmsEnabled = it); cfg = next; onSaveFeatureConfig(next)
+                }
+                FeatureToggleRow(
+                    title = "In-App Queue & Reminder Alerts",
+                    subtitle = "Push live token and follow-up banners inside MediCare app",
+                    checked = cfg.alertInAppEnabled,
+                    enabled = canEdit,
+                    switchTestTag = "admin_toggle_inapp"
+                ) {
+                    val next = cfg.copy(alertInAppEnabled = it); cfg = next; onSaveFeatureConfig(next)
+                }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                FeatureToggleRow(
+                    title = "Auto-Prompt Token Alert on Call",
+                    subtitle = "Prompt Doctor/Desk to notify patient when OPD token is called",
+                    checked = cfg.autoSendTokenAlert,
+                    enabled = canEdit,
+                    switchTestTag = "admin_toggle_token_alert"
+                ) {
+                    val next = cfg.copy(autoSendTokenAlert = it); cfg = next; onSaveFeatureConfig(next)
+                }
+                FeatureToggleRow(
+                    title = "Follow-Up & Appointment Reminders",
+                    subtitle = "Allow sending scheduled follow-up reminders via enabled channels",
+                    checked = cfg.autoSendFollowUpReminders,
+                    enabled = canEdit,
+                    switchTestTag = "admin_toggle_followup_alert"
+                ) {
+                    val next = cfg.copy(autoSendFollowUpReminders = it); cfg = next; onSaveFeatureConfig(next)
+                }
+            }
+
             // 1. Panel Master Kill Switches & Shared Modules
             MediCareCard(modifier = Modifier.fillMaxWidth()) {
                 Text("Master Panel & Global Controls", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -473,6 +554,7 @@ private fun FeatureToggleRow(
     subtitle: String,
     checked: Boolean,
     enabled: Boolean,
+    switchTestTag: String? = null,
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
@@ -490,6 +572,7 @@ private fun FeatureToggleRow(
             checked = checked,
             onCheckedChange = onCheckedChange,
             enabled = enabled,
+            modifier = if (switchTestTag != null) Modifier.testTag(switchTestTag) else Modifier,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White,
                 checkedTrackColor = MediTeal

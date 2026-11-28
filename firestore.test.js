@@ -116,6 +116,33 @@ test("User profile: owner create, partial update, shadow-field rejection, and cr
   await assertFails(aliceDb.collection("users").get());
 });
 
+test("Phone OTP user profile: authenticated phone user without email can create and update own profile", async () => {
+  const phoneUid = "phone_otp_patient_789";
+  const phoneDb = testEnv.authenticatedContext(phoneUid, {
+    phone_number: "+919876543210",
+  }).firestore();
+  const created = new Date(Date.now() - 3000);
+
+  await assertSucceeds(
+    phoneDb.collection("users").doc(phoneUid).set({
+      patientId: "PAT-MC-2026-9901",
+      fullName: "+919876543210",
+      mobile: "+919876543210",
+      email: "",
+      darkMode: false,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  await assertSucceeds(
+    phoneDb.collection("users").doc(phoneUid).update({
+      fullName: "Deepak Varpe",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+});
+
 test("Appointments: create, reschedule, cancel terminal lock, and cross-user denial", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
@@ -343,6 +370,11 @@ test("Hospital Master Feature Control (/hospital_system/control_config): only ve
     staffPanelEnabled: true,
     liveChatEnabled: true,
     gpsAutofetchEnabled: true,
+    alertWhatsAppEnabled: true,
+    alertSmsEnabled: false,
+    alertInAppEnabled: true,
+    autoSendTokenAlert: true,
+    autoSendFollowUpReminders: true,
     hospitalNoticeBanner: "OPD timings extended to 7 PM today.",
     updatedByEmail: "buildolive4@gmail.com",
     updatedAt: now,

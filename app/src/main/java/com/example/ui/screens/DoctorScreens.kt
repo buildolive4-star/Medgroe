@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -20,17 +22,20 @@ import androidx.compose.ui.unit.dp
 import com.example.data.Doctor
 import com.example.ui.components.*
 import com.example.ui.theme.*
+import com.example.util.SmartSearchEngine
 import com.example.viewmodel.MediCareUiState
 
 // Screen 6: Doctor Search
 @Composable
 fun DoctorSearchScreen(
     uiState: MediCareUiState,
+    initialQuery: String = "",
     onBack: () -> Unit,
     onDoctorClick: (String) -> Unit,
     onBookDoctor: (String) -> Unit
 ) {
-    var searchQuery by remember { mutableStateOf("") }
+    var searchQuery by remember(initialQuery) { mutableStateOf(initialQuery) }
+    var showSuggestions by remember { mutableStateOf(false) }
     var selectedDepartment by remember { mutableStateOf("All") }
     var availableTodayOnly by remember { mutableStateOf(false) }
     var sortOption by remember { mutableStateOf("Default") }
@@ -39,30 +44,28 @@ fun DoctorSearchScreen(
         listOf("All") + uiState.doctors.map { it.department }.distinct()
     }
 
+    val suggestions = remember(uiState.doctors, searchQuery) {
+        SmartSearchEngine.buildSuggestions(
+            doctors = uiState.doctors,
+            rawQuery = searchQuery,
+            maxSuggestions = 6
+        )
+    }
+
     val filteredDoctors = remember(uiState.doctors, searchQuery, selectedDepartment, availableTodayOnly, sortOption) {
-        uiState.doctors
-            .filter { doc ->
-                val matchesQuery = searchQuery.isBlank() ||
-                    doc.name.contains(searchQuery, ignoreCase = true) ||
-                    doc.specialization.contains(searchQuery, ignoreCase = true) ||
-                    doc.department.contains(searchQuery, ignoreCase = true)
-                val matchesDept = selectedDepartment == "All" || doc.department == selectedDepartment
-                val matchesToday = !availableTodayOnly || doc.availableToday
-                matchesQuery && matchesDept && matchesToday
-            }
-            .let { list ->
-                when (sortOption) {
-                    "Experience" -> list.sortedByDescending { it.experienceYears }
-                    "Fee: Low to High" -> list.sortedBy { it.consultationFeeInr }
-                    else -> list
-                }
-            }
+        SmartSearchEngine.filterDoctors(
+            doctors = uiState.doctors,
+            query = searchQuery,
+            selectedDepartment = selectedDepartment,
+            availableTodayOnly = availableTodayOnly,
+            sortOption = sortOption
+        )
     }
 
     Scaffold(
         topBar = {
             MediCareTopBar(
-                title = "Find a Doctor",
+                title = "Find Doctor, Clinic or Hospital",
                 subtitle = "${filteredDoctors.size} MediCare Specialists",
                 onBack = onBack
             )
@@ -77,24 +80,111 @@ fun DoctorSearchScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text("Search doctor name or specialization...") },
-                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Default.Close, contentDescription = "Clear search")
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (uiState.detectedLocation != null) {
+                        Surface(
+                            color = MediTealSoft,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Filled.MyLocation, contentDescription = null, tint = MediTeal, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Showing doctors near ${uiState.detectedLocation.shortLocalityLabel}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MediTealDark,
+                                    fontWeight = FontWeight.SemiBold
+                                )
                             }
                         }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("doctor_search_input")
-                )
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        shadowElevation = 4.dp,
+                        border = BorderStroke(2.dp, MediTeal),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = {
+                                searchQuery = it
+                                showSuggestions = true
+                            },
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                            placeholder = {
+                                Text(
+                                    "Search doctor, clinic, hospital...",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Filled.Search,
+                                    contentDescription = null,
+                                    tint = MediTeal,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            },
+                            trailingIcon = {
+                                if (searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = {
+                                        searchQuery = ""
+                                        showSuggestions = false
+                                    }) {
+                                        Icon(Icons.Default.Close, contentDescription = "Clear search")
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(20.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = Color.Transparent,
+                                unfocusedContainerColor = Color.Transparent,
+                                focusedBorderColor = Color.Transparent,
+                                unfocusedBorderColor = Color.Transparent
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 60.dp)
+                                .testTag("doctor_search_input")
+                        )
+                    }
+
+                    AnimatedVisibility(visible = showSuggestions && searchQuery.isNotBlank() && suggestions.isNotEmpty()) {
+                        Card(
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = BorderStroke(1.dp, MediTeal.copy(alpha = 0.3f)),
+                            modifier = Modifier.fillMaxWidth().testTag("doctor_search_suggestions_card")
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                                suggestions.forEachIndexed { idx, suggestion ->
+                                    SmartSuggestionRow(
+                                        suggestion = suggestion,
+                                        onClick = {
+                                            showSuggestions = false
+                                            if (suggestion.doctorId != null) {
+                                                onDoctorClick(suggestion.doctorId)
+                                            } else {
+                                                searchQuery = suggestion.query
+                                            }
+                                        }
+                                    )
+                                    if (idx < suggestions.lastIndex) {
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             // Department filter chips
@@ -216,6 +306,28 @@ private fun DoctorListingCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (doctor.clinicName.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Storefront, contentDescription = null, modifier = Modifier.size(14.dp), tint = MediTealDark)
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = doctor.clinicName,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MediTealDark,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.LocalHospital, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = doctor.hospitalName,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -338,6 +450,20 @@ fun DoctorDetailsScreen(
                             Text(doctor.specialization, style = MaterialTheme.typography.titleSmall, color = MediTeal)
                             Text(doctor.qualification, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(modifier = Modifier.height(6.dp))
+                            if (doctor.clinicName.isNotBlank()) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Outlined.Storefront, contentDescription = null, modifier = Modifier.size(15.dp), tint = MediTealDark)
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(doctor.clinicName, style = MaterialTheme.typography.bodySmall, color = MediTealDark, fontWeight = FontWeight.Medium)
+                                }
+                            }
+                            if (doctor.clinicName.isNotBlank()) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Outlined.Storefront, contentDescription = null, modifier = Modifier.size(15.dp), tint = MediTealDark)
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(doctor.clinicName, style = MaterialTheme.typography.bodySmall, color = MediTealDark, fontWeight = FontWeight.Medium)
+                                }
+                            }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Outlined.LocationOn, contentDescription = null, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Spacer(modifier = Modifier.width(4.dp))

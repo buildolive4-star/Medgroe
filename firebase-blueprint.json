@@ -1,11 +1,11 @@
 {
   "appName": "MediCare HMS Multi-Panel Suite",
   "mainAdminEmail": "buildolive4@gmail.com",
-  "databaseId": "ai-studio-android-medicare-ec8285d4-fc3d-438c-ab2a-3d36785e2489",
+  "databaseId": "(default)",
   "entities": {
     "HospitalFeatureConfig": {
       "path": "/hospital_system/control_config",
-      "description": "Global real-time feature flags and broadcast notice controlled exclusively by Main Admin buildolive4@gmail.com",
+      "description": "Global real-time feature flags, WhatsApp/SMS alert channel toggles, and broadcast notice controlled exclusively by Main Admin buildolive4@gmail.com",
       "requiredFields": ["updatedByEmail", "updatedAt"]
     },
     "CoAdminAccount": {
@@ -25,7 +25,7 @@
     },
     "UserProfile": {
       "path": "/users/{userId}",
-      "requiredFields": ["patientId", "fullName", "email", "createdAt", "updatedAt"]
+      "requiredFields": ["patientId", "fullName", "createdAt", "updatedAt"]
     },
     "Appointment": {
       "path": "/users/{userId}/appointments/{appointmentId}",

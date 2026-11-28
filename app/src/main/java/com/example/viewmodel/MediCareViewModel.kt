@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.*
 import com.example.data.firebase.MediCareFirestoreRepository
 import com.example.data.firebase.unwrapFirestoreError
+import com.example.util.FetchedAddressResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -47,11 +48,38 @@ data class MediCareUiState(
     val supportTickets: List<SupportTicket> = emptyList(),
     val faqs: List<FaqItem> = DemoSeedData.faqs,
     val settings: AppSettings = AppSettings(),
-    val ambulanceDispatched: Boolean = false
+    val ambulanceDispatched: Boolean = false,
+    val detectedLocation: FetchedAddressResult? = null,
+    val isDetectingLocation: Boolean = false,
+    val locationError: String? = null,
+    val recentlyVisitedDoctorIds: List<String> = listOf("doc_2", "doc_1", "doc_4")
 ) {
     val unreadNotificationCount: Int get() = notifications.count { !it.isRead }
     val nextUpcomingAppointment: Appointment?
         get() = appointments.firstOrNull { it.status == AppointmentStatus.UPCOMING }
+
+    val lastVisitedDoctors: List<Pair<Doctor, String>>
+        get() {
+            val completedByDoc = appointments
+                .filter { it.status == AppointmentStatus.COMPLETED }
+                .associateBy { it.doctorId }
+            val anyAptByDoc = appointments.associateBy { it.doctorId }
+            val orderedIds = (
+                appointments.filter { it.status == AppointmentStatus.COMPLETED }.map { it.doctorId } +
+                recentlyVisitedDoctorIds +
+                appointments.map { it.doctorId }
+            ).distinct()
+            return orderedIds.mapNotNull { docId ->
+                val doc = doctors.find { it.id == docId } ?: return@mapNotNull null
+                val apt = completedByDoc[docId] ?: anyAptByDoc[docId]
+                val label = when {
+                    apt?.status == AppointmentStatus.COMPLETED -> "Last visited: ${apt.date}"
+                    apt != null -> "Booked: ${apt.date} • ${apt.timeSlot}"
+                    else -> "Recently viewed"
+                }
+                doc to label
+            }.take(4)
+        }
 }
 
 class MediCareViewModel(
@@ -317,6 +345,41 @@ class MediCareViewModel(
         onLoggedOut()
     }
 
+    fun setLocationDetecting(detecting: Boolean) {
+        _uiState.update {
+            it.copy(
+                isDetectingLocation = detecting,
+                locationError = if (detecting) null else it.locationError
+            )
+        }
+    }
+
+    fun onLocationDetected(result: FetchedAddressResult) {
+        _uiState.update {
+            it.copy(
+                detectedLocation = result,
+                isDetectingLocation = false,
+                locationError = null
+            )
+        }
+    }
+
+    fun onLocationDetectionFailed(message: String) {
+        _uiState.update {
+            it.copy(
+                isDetectingLocation = false,
+                locationError = message
+            )
+        }
+    }
+
+    fun recordDoctorVisit(doctorId: String) {
+        _uiState.update { state ->
+            val updated = (listOf(doctorId) + state.recentlyVisitedDoctorIds.filterNot { it == doctorId }).take(6)
+            state.copy(recentlyVisitedDoctorIds = updated)
+        }
+    }
+
     fun bookAppointment(
         doctor: Doctor,
         patientName: String,
@@ -386,6 +449,7 @@ class MediCareViewModel(
                     isLoading = false,
                     appointments = updatedList,
                     notifications = updatedNotifs,
+                    recentlyVisitedDoctorIds = (listOf(doctor.id) + it.recentlyVisitedDoctorIds.filterNot { id -> id == doctor.id }).take(6),
                     cloudSyncError = cloudResult.exceptionOrNull()?.localizedMessage
                 )
             }

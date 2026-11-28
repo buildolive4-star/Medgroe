@@ -151,8 +151,8 @@ fun DoctorPanelHost(
 
         val bottomTabs = remember {
             listOf(
+                Triple("Queue", DoctorRoutes.OPD_QUEUE, Icons.Filled.Groups),
                 Triple("Command", DoctorRoutes.DASHBOARD, Icons.Filled.Dashboard),
-                Triple("OPD", DoctorRoutes.OPD_QUEUE, Icons.Filled.Groups),
                 Triple("IPD", DoctorRoutes.IPD_PATIENTS, Icons.Filled.LocalHospital),
                 Triple("Chat", DoctorRoutes.CHAT, Icons.Filled.Forum),
                 Triple("Profile", DoctorRoutes.PROFILE, Icons.Filled.Person)
@@ -192,7 +192,7 @@ fun DoctorPanelHost(
             ) { innerPadding ->
                 NavHost(
                     navController = navController,
-                    startDestination = if (uiState.doctorLoggedIn) DoctorRoutes.DASHBOARD else DoctorRoutes.LOGIN,
+                    startDestination = if (uiState.doctorLoggedIn) DoctorRoutes.OPD_QUEUE else DoctorRoutes.LOGIN,
                     modifier = Modifier.padding(innerPadding).fillMaxSize()
                 ) {
                     composable(DoctorRoutes.LOGIN) {
@@ -200,7 +200,7 @@ fun DoctorPanelHost(
                             showSwitchPortal = !isLockedApk,
                             onLogin = {
                                 viewModel.loginDoctor {
-                                    navController.navigate(DoctorRoutes.DASHBOARD) { popUpTo(DoctorRoutes.LOGIN) { inclusive = true } }
+                                    navController.navigate(DoctorRoutes.OPD_QUEUE) { popUpTo(DoctorRoutes.LOGIN) { inclusive = true } }
                                 }
                             },
                             onOtpLogin = { navController.navigate(DoctorRoutes.OTP) },
@@ -224,7 +224,7 @@ fun DoctorPanelHost(
                             onSave = {
                                 viewModel.updateDoctorProfile(it)
                                 viewModel.loginDoctor {
-                                    navController.navigate(DoctorRoutes.DASHBOARD) { popUpTo(0) { inclusive = true } }
+                                    navController.navigate(DoctorRoutes.OPD_QUEUE) { popUpTo(0) { inclusive = true } }
                                 }
                             }
                         )
@@ -240,7 +240,10 @@ fun DoctorPanelHost(
                             },
                             onStartConsultationFor = { id -> navController.navigate(DoctorRoutes.consultation(id)) },
                             onOpenAppointmentDetails = { id -> navController.navigate(DoctorRoutes.aptDetails(id)) },
-                            onOpenIpdPatient = { admId -> navController.navigate(DoctorRoutes.ipdDetails(admId)) }
+                            onOpenIpdPatient = { admId -> navController.navigate(DoctorRoutes.ipdDetails(admId)) },
+                            onCallPatient = { viewModel.updateQueueStatus(it, com.example.data.QueueStatus.CALLED) },
+                            onMarkCompleted = { viewModel.updateQueueStatus(it, com.example.data.QueueStatus.COMPLETED) },
+                            onToast = { viewModel.showToast(it) }
                         )
                     }
                     composable(DoctorRoutes.APPOINTMENTS) {
@@ -276,7 +279,9 @@ fun DoctorPanelHost(
                                     navController.navigate(DoctorRoutes.consultation(it))
                                 },
                                 onSkipPatient = { viewModel.updateQueueStatus(it, com.example.data.QueueStatus.SKIPPED) },
-                                onMarkCompleted = { viewModel.updateQueueStatus(it, com.example.data.QueueStatus.COMPLETED) }
+                                onMarkCompleted = { viewModel.updateQueueStatus(it, com.example.data.QueueStatus.COMPLETED) },
+                                onOpenPrescription = { navController.navigate(DoctorRoutes.E_PRESCRIPTION) },
+                                onToast = { viewModel.showToast(it) }
                             )
                         }
                     }

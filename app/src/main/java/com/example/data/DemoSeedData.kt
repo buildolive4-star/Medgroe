@@ -32,6 +32,7 @@ object DemoSeedData {
             qualification = "MBBS, MD (Medicine), DM (Cardiology)",
             experienceYears = 16,
             consultationFeeInr = 900,
+            clinicName = "HeartBeat Cardiac Clinic • Indiranagar",
             hospitalName = "MediCare Multi-Speciality Hospital",
             availableTime = "09:30 AM – 04:00 PM",
             availableToday = true,
@@ -44,7 +45,11 @@ object DemoSeedData {
             reviews = listOf(
                 DoctorReview("r1", "Rajesh Kulkarni", 5.0f, "18 Nov 2026", "Very calm and explains every ECG parameter clearly. Never rushes the consultation."),
                 DoctorReview("r2", "Sunita Menon", 4.8f, "05 Nov 2026", "Helped stabilize my father's blood pressure with minimal medication.")
-            )
+            ),
+            locality = "Indiranagar",
+            latitude = 12.9784,
+            longitude = 77.6408,
+            liveQueueCount = 4
         ),
         Doctor(
             id = "doc_2",
@@ -54,6 +59,7 @@ object DemoSeedData {
             qualification = "MBBS, MD (Internal Medicine)",
             experienceYears = 12,
             consultationFeeInr = 600,
+            clinicName = "Deshmukh Family & Diabetes Clinic • Koramangala",
             hospitalName = "MediCare Multi-Speciality Hospital",
             availableTime = "09:00 AM – 06:00 PM",
             availableToday = true,
@@ -66,7 +72,11 @@ object DemoSeedData {
             reviews = listOf(
                 DoctorReview("r3", "Karan Patel", 5.0f, "21 Nov 2026", "Accurate diagnosis and very empathetic approach. Highly recommended."),
                 DoctorReview("r4", "Neha Joshi", 4.7f, "10 Nov 2026", "Follow-up plan for my thyroid was super clear and easy to follow.")
-            )
+            ),
+            locality = "Koramangala",
+            latitude = 12.9352,
+            longitude = 77.6245,
+            liveQueueCount = 3
         ),
         Doctor(
             id = "doc_3",
@@ -76,7 +86,8 @@ object DemoSeedData {
             qualification = "MBBS, MS (Orthopedics)",
             experienceYears = 19,
             consultationFeeInr = 1000,
-            hospitalName = "MediCare Multi-Speciality Hospital",
+            clinicName = "Malhotra Joint & Spine Clinic • HSR Layout",
+            hospitalName = "Apex Ortho & Spine Hospital",
             availableTime = "10:00 AM – 03:00 PM",
             availableToday = true,
             isFemale = false,
@@ -87,7 +98,11 @@ object DemoSeedData {
             timeSlots = listOf("10:00 AM", "10:45 AM", "11:30 AM", "12:30 PM", "02:00 PM"),
             reviews = listOf(
                 DoctorReview("r5", "Amitabh Sen", 5.0f, "14 Nov 2026", "My knee pain improved tremendously with his conservative rehab plan.")
-            )
+            ),
+            locality = "HSR Layout",
+            latitude = 12.9121,
+            longitude = 77.6446,
+            liveQueueCount = 5
         ),
         Doctor(
             id = "doc_4",
@@ -97,7 +112,8 @@ object DemoSeedData {
             qualification = "MBBS, MD (Pediatrics)",
             experienceYears = 10,
             consultationFeeInr = 650,
-            hospitalName = "MediCare Multi-Speciality Hospital",
+            clinicName = "LittleSteps Child Care Clinic • Whitefield",
+            hospitalName = "Rainbow Children & MediCare Wing",
             availableTime = "10:30 AM – 06:30 PM",
             availableToday = true,
             isFemale = true,
@@ -108,7 +124,11 @@ object DemoSeedData {
             timeSlots = listOf("10:30 AM", "11:15 AM", "12:00 PM", "04:30 PM", "05:30 PM"),
             reviews = listOf(
                 DoctorReview("r6", "Deepika Rao", 5.0f, "19 Nov 2026", "My son is never scared visiting Dr. Ananya. Extremely gentle and thorough.")
-            )
+            ),
+            locality = "Whitefield",
+            latitude = 12.9698,
+            longitude = 77.7500,
+            liveQueueCount = 2
         ),
         Doctor(
             id = "doc_5",
@@ -118,6 +138,7 @@ object DemoSeedData {
             qualification = "MBBS, MD (Dermatology, Venereology)",
             experienceYears = 14,
             consultationFeeInr = 800,
+            clinicName = "Radiant Clinical Skin & Hair Clinic • Jayanagar",
             hospitalName = "MediCare Multi-Speciality Hospital",
             availableTime = "11:00 AM – 05:00 PM",
             availableToday = false,
@@ -129,7 +150,11 @@ object DemoSeedData {
             timeSlots = listOf("11:00 AM", "12:00 PM", "02:00 PM", "03:30 PM", "04:30 PM"),
             reviews = listOf(
                 DoctorReview("r7", "Pooja Bansal", 4.8f, "02 Nov 2026", "Honest advice without unnecessary cosmetic prescriptions.")
-            )
+            ),
+            locality = "Jayanagar",
+            latitude = 12.9308,
+            longitude = 77.5838,
+            liveQueueCount = 6
         ),
         Doctor(
             id = "doc_6",
@@ -139,7 +164,8 @@ object DemoSeedData {
             qualification = "MBBS, MD, DM (Neurology)",
             experienceYears = 15,
             consultationFeeInr = 1200,
-            hospitalName = "MediCare Multi-Speciality Hospital",
+            clinicName = "NeuroCare Migraine & Spine Clinic • MG Road",
+            hospitalName = "NeuroPlus Specialty Hospital",
             availableTime = "09:30 AM – 02:30 PM",
             availableToday = false,
             isFemale = false,
@@ -150,7 +176,11 @@ object DemoSeedData {
             timeSlots = listOf("09:30 AM", "10:30 AM", "11:30 AM", "01:00 PM", "02:00 PM"),
             reviews = listOf(
                 DoctorReview("r8", "Vivek Chawla", 4.9f, "08 Nov 2026", "Finally found lasting relief from chronic migraines under his care.")
-            )
+            ),
+            locality = "MG Road",
+            latitude = 12.9756,
+            longitude = 77.6066,
+            liveQueueCount = 3
         )
     )
 

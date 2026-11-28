@@ -25,11 +25,29 @@ data class FetchedAddressResult(
     val latitude: Double,
     val longitude: Double,
     val accuracyMeters: Float? = null,
+    val subLocality: String = "",
     val city: String = "",
     val postalCode: String = ""
-)
+) {
+    val shortLocalityLabel: String
+        get() {
+            val parts = listOf(subLocality, city).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            return if (parts.isNotEmpty()) parts.joinToString(", ") else formattedAddress.take(42)
+        }
+}
 
 object LocationAddressHelper {
+
+    fun distanceKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+        val earthRadiusKm = 6371.0
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLon = Math.toRadians(lon2 - lon1)
+        val a = kotlin.math.sin(dLat / 2) * kotlin.math.sin(dLat / 2) +
+            kotlin.math.cos(Math.toRadians(lat1)) * kotlin.math.cos(Math.toRadians(lat2)) *
+            kotlin.math.sin(dLon / 2) * kotlin.math.sin(dLon / 2)
+        val c = 2 * kotlin.math.atan2(kotlin.math.sqrt(a), kotlin.math.sqrt(1 - a))
+        return earthRadiusKm * c
+    }
 
     fun hasLocationPermission(context: Context): Boolean {
         val coarse = ContextCompat.checkSelfPermission(
@@ -63,6 +81,7 @@ object LocationAddressHelper {
                     latitude = location.latitude,
                     longitude = location.longitude,
                     accuracyMeters = if (location.hasAccuracy()) location.accuracy else null,
+                    subLocality = address?.subLocality ?: address?.thoroughfare ?: "",
                     city = address?.locality ?: address?.subAdminArea ?: "",
                     postalCode = address?.postalCode ?: ""
                 )

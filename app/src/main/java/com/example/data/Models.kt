@@ -66,6 +66,7 @@ data class Doctor(
     val experienceYears: Int,
     val consultationFeeInr: Int,
     val hospitalName: String,
+    val clinicName: String = "",
     val availableTime: String,
     val availableToday: Boolean,
     val isFemale: Boolean,
@@ -74,7 +75,11 @@ data class Doctor(
     val about: String,
     val services: List<String>,
     val timeSlots: List<String>,
-    val reviews: List<DoctorReview>
+    val reviews: List<DoctorReview>,
+    val locality: String = "",
+    val latitude: Double = 0.0,
+    val longitude: Double = 0.0,
+    val liveQueueCount: Int = 4
 )
 
 data class Appointment(

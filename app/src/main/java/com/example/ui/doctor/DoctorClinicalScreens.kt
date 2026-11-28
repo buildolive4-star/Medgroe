@@ -252,11 +252,15 @@ fun DoctorDashboardScreen(
     onStartNextConsultation: () -> Unit,
     onStartConsultationFor: (String) -> Unit,
     onOpenAppointmentDetails: (String) -> Unit,
-    onOpenIpdPatient: (String) -> Unit
+    onOpenIpdPatient: (String) -> Unit,
+    onCallPatient: (String) -> Unit = {},
+    onMarkCompleted: (String) -> Unit = {},
+    onToast: (String) -> Unit = {}
 ) {
     val doc = uiState.doctorProfile
     val cfg = uiState.featureConfig
     val isSuper = uiState.isMainAdmin
+    var inspectedPatient by remember { mutableStateOf<DoctorOpdItem?>(null) }
     val todayOpd = uiState.opdQueue.filter { it.isToday }
     val waiting = todayOpd.count { it.status == QueueStatus.WAITING || it.status == QueueStatus.CALLED }
     val completed = todayOpd.count { it.status == QueueStatus.COMPLETED }
@@ -405,10 +409,11 @@ fun DoctorDashboardScreen(
                     // Now Serving Spotlight Card (inside Executive Hero)
                     if (cfg.doctorOpdQueueEnabled || isSuper) {
                         Surface(
+                            onClick = { if (currentToken != null) inspectedPatient = currentToken },
                             shape = RoundedCornerShape(20.dp),
                             color = Color.White.copy(alpha = 0.12f),
                             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth().testTag("doctor_now_serving_card")
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
                                 Row(
@@ -520,6 +525,49 @@ fun DoctorDashboardScreen(
             }
         }
 
+        // UPFRONT Today's Live OPD Queue (Tap any patient for ALL details + WhatsApp/SMS Alerts)
+        item {
+            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                SectionHeader("Live OPD Queue — Tap Patient for Full Info", "Full Queue", { onNavigate(DoctorRoutes.OPD_QUEUE) })
+            }
+        }
+        items(todayOpd.take(4), key = { it.appointmentId }) { apt ->
+            val hasAllergy = apt.allergies.isNotBlank() && !apt.allergies.equals("None", ignoreCase = true)
+            MediCareCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .testTag("dashboard_queue_patient_${apt.appointmentId}"),
+                onClick = { inspectedPatient = apt }
+            ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("${apt.tokenNumber} • ${apt.patientName}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text("${apt.age}y ${apt.gender} • ${apt.bloodGroup} • ${apt.timeSlot} • ${apt.consultationType}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("BP ${apt.lastBp} • SpO2 ${apt.lastSpo2} • ${apt.reason}", style = MaterialTheme.typography.labelSmall, color = DocSapphireMid, maxLines = 1)
+                    }
+                    QueueStatusBadge(apt.status)
+                }
+                if (hasAllergy) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    StatusPill("Allergy: ${apt.allergies}", MediDangerBg, MediDanger)
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { onStartConsultationFor(apt.appointmentId) },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = DocSapphireDeep),
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Open EMR") }
+                    OutlinedButton(
+                        onClick = { inspectedPatient = apt },
+                        shape = RoundedCornerShape(10.dp)
+                    ) { Text("Full Info & Alert") }
+                }
+            }
+        }
+
         // 6-Tile Clinical Workstation Grid
         item {
             Column(
@@ -587,37 +635,6 @@ fun DoctorDashboardScreen(
             }
         }
 
-        // Today's Synchronized Appointments
-        item {
-            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                SectionHeader("Today's OPD Appointments", "View All", { onNavigate(DoctorRoutes.APPOINTMENTS) })
-            }
-        }
-        items(todayOpd.take(4), key = { it.appointmentId }) { apt ->
-            MediCareCard(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                onClick = { onOpenAppointmentDetails(apt.appointmentId) }
-            ) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("${apt.tokenNumber} • ${apt.patientName}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        Text("${apt.patientId} • ${apt.timeSlot} • ${apt.consultationType}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    QueueStatusBadge(apt.status)
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = { onStartConsultationFor(apt.appointmentId) },
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = DocSapphireDeep),
-                        modifier = Modifier.weight(1f)
-                    ) { Text("Open EMR Consult") }
-                    OutlinedButton(onClick = { onOpenAppointmentDetails(apt.appointmentId) }, shape = RoundedCornerShape(10.dp)) { Text("Details") }
-                }
-            }
-        }
-
         // Admitted IPD Watchlist
         item {
             Box(modifier = Modifier.padding(horizontal = 16.dp)) {
@@ -648,6 +665,22 @@ fun DoctorDashboardScreen(
                 }
             }
         }
+    }
+
+    inspectedPatient?.let { patient ->
+        PatientQueueFullDetailsSheet(
+            patient = patient,
+            doctorName = doc.fullName,
+            featureConfig = cfg,
+            pastConsultations = uiState.consultations.filter { it.patientId == patient.patientId || it.patientName.equals(patient.patientName, ignoreCase = true) },
+            patientLabs = uiState.labOrders.filter { it.patientId == patient.patientId || it.patientName.equals(patient.patientName, ignoreCase = true) },
+            onDismiss = { inspectedPatient = null },
+            onCallPatient = { onCallPatient(patient.appointmentId) },
+            onStartConsult = { onStartConsultationFor(patient.appointmentId) },
+            onOpenPrescription = { onNavigate(DoctorRoutes.E_PRESCRIPTION) },
+            onMarkCompleted = { onMarkCompleted(patient.appointmentId) },
+            onToast = onToast
+        )
     }
 }
 
@@ -785,7 +818,7 @@ fun DoctorAppointmentDetailsScreen(
     }
 }
 
-// Page 7: OPD Patient Queue
+// Page 7: OPD Patient Queue (Tap ANY Patient Card -> Full Clinical Details + WhatsApp/SMS Alerts)
 @Composable
 fun DoctorOpdQueueScreen(
     uiState: HmsSuiteUiState,
@@ -793,23 +826,128 @@ fun DoctorOpdQueueScreen(
     onCallPatient: (String) -> Unit,
     onStartConsult: (String) -> Unit,
     onSkipPatient: (String) -> Unit,
-    onMarkCompleted: (String) -> Unit
+    onMarkCompleted: (String) -> Unit,
+    onOpenPrescription: () -> Unit = {},
+    onToast: (String) -> Unit = {}
 ) {
     val today = uiState.opdQueue.filter { it.isToday }
-    Scaffold(topBar = { MediCareTopBar("Live OPD Patient Queue", "${today.count { it.status == QueueStatus.WAITING }} waiting", onMenuClick = onOpenDrawer) }) { padding ->
+    val cfg = uiState.featureConfig
+    var inspectedPatient by remember { mutableStateOf<DoctorOpdItem?>(null) }
+
+    val channelStatus = when {
+        cfg.alertWhatsAppEnabled && cfg.alertSmsEnabled -> "WhatsApp + SMS Alerts Active"
+        cfg.alertWhatsAppEnabled -> "WhatsApp Alerts Active"
+        cfg.alertSmsEnabled -> "SMS Alerts Active"
+        else -> "WhatsApp & SMS Paused by Admin"
+    }
+
+    Scaffold(
+        topBar = {
+            MediCareTopBar(
+                title = "Live OPD Patient Queue",
+                subtitle = "${today.count { it.status == QueueStatus.WAITING }} waiting • Tap patient for full info",
+                onMenuClick = onOpenDrawer
+            )
+        }
+    ) { padding ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding).background(MaterialTheme.colorScheme.background),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .background(MaterialTheme.colorScheme.background),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            item {
+                Surface(
+                    color = if (cfg.alertWhatsAppEnabled || cfg.alertSmsEnabled) MediTealSoft else MediWarningBg,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("doctor_queue_alert_channel_banner")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(
+                                imageVector = if (cfg.alertWhatsAppEnabled || cfg.alertSmsEnabled) Icons.Filled.NotificationsActive else Icons.Filled.NotificationsOff,
+                                contentDescription = null,
+                                tint = if (cfg.alertWhatsAppEnabled || cfg.alertSmsEnabled) MediTealDark else MediWarning,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = channelStatus,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (cfg.alertWhatsAppEnabled || cfg.alertSmsEnabled) MediTealDark else MediNavy,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Click any patient card to view complete vitals, allergies, meds & send token/follow-up alerts",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             items(today, key = { it.appointmentId }) { q ->
-                MediCareCard(modifier = Modifier.fillMaxWidth()) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                val hasAllergy = q.allergies.isNotBlank() && !q.allergies.equals("None", ignoreCase = true)
+                MediCareCard(
+                    onClick = { inspectedPatient = q },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("queue_patient_card_${q.appointmentId}")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("${q.tokenNumber} — ${q.patientName}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text("${q.patientId} • ${q.timeSlot} • Wait: ${q.waitingMins} min", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                "${q.age}y ${q.gender} • Blood ${q.bloodGroup} • ${q.timeSlot} • Wait: ${q.waitingMins} min",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                "BP ${q.lastBp} • Pulse ${q.lastPulse} • SpO2 ${q.lastSpo2}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = DocSapphireMid,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = q.reason,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
                         }
+                        Spacer(modifier = Modifier.width(8.dp))
                         QueueStatusBadge(q.status)
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (hasAllergy) {
+                            StatusPill("Allergy: ${q.allergies}", MediDangerBg, MediDanger)
+                        } else {
+                            StatusPill(q.paymentStatus, MediSuccessBg, MediSuccess)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.Info, contentDescription = null, tint = MediTeal, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Tap for full details", style = MaterialTheme.typography.labelSmall, color = MediTeal, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                     Spacer(modifier = Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -821,6 +959,22 @@ fun DoctorOpdQueueScreen(
                 }
             }
         }
+    }
+
+    inspectedPatient?.let { patient ->
+        PatientQueueFullDetailsSheet(
+            patient = patient,
+            doctorName = uiState.doctorProfile.fullName,
+            featureConfig = cfg,
+            pastConsultations = uiState.consultations.filter { it.patientId == patient.patientId || it.patientName.equals(patient.patientName, ignoreCase = true) },
+            patientLabs = uiState.labOrders.filter { it.patientId == patient.patientId || it.patientName.equals(patient.patientName, ignoreCase = true) },
+            onDismiss = { inspectedPatient = null },
+            onCallPatient = { onCallPatient(patient.appointmentId) },
+            onStartConsult = { onStartConsult(patient.appointmentId) },
+            onOpenPrescription = onOpenPrescription,
+            onMarkCompleted = { onMarkCompleted(patient.appointmentId) },
+            onToast = onToast
+        )
     }
 }
 

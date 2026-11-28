@@ -65,7 +65,7 @@ service cloud.firestore {
 
     // ---- Validation Blueprints (Anti-Update-Gap) ----
     function isValidUserProfile(data) {
-      return data.keys().hasAll(['patientId', 'fullName', 'email', 'createdAt', 'updatedAt']) &&
+      return data.keys().hasAll(['patientId', 'fullName', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly([
           'patientId', 'fullName', 'mobile', 'email', 'dateOfBirth',
           'gender', 'bloodGroup', 'address', 'emergencyContactName',
@@ -73,7 +73,7 @@ service cloud.firestore {
         ]) &&
         data.patientId is string && data.patientId.size() >= 2 && data.patientId.size() <= 64 &&
         data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
-        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        isOptionalString(data, 'email', 160) &&
         isOptionalString(data, 'mobile', 32) &&
         isOptionalString(data, 'dateOfBirth', 40) &&
         isOptionalString(data, 'gender', 32) &&
@@ -206,7 +206,10 @@ service cloud.firestore {
           'doctorLabOrdersEnabled', 'doctorNurseOrdersEnabled', 'doctorScheduleLeaveEnabled',
           'staffVitalsEnabled', 'staffMedicationEnabled', 'staffBedManagementEnabled',
           'staffEmergencyAlertsEnabled', 'staffHeadNurseEnabled',
-          'liveChatEnabled', 'gpsAutofetchEnabled', 'hospitalNoticeBanner',
+          'liveChatEnabled', 'gpsAutofetchEnabled',
+          'alertWhatsAppEnabled', 'alertSmsEnabled', 'alertInAppEnabled',
+          'autoSendTokenAlert', 'autoSendFollowUpReminders',
+          'hospitalNoticeBanner',
           'updatedByEmail', 'updatedAt'
         ]) &&
         isOptionalBool(data, 'patientPanelEnabled') &&
@@ -233,6 +236,11 @@ service cloud.firestore {
         isOptionalBool(data, 'staffHeadNurseEnabled') &&
         isOptionalBool(data, 'liveChatEnabled') &&
         isOptionalBool(data, 'gpsAutofetchEnabled') &&
+        isOptionalBool(data, 'alertWhatsAppEnabled') &&
+        isOptionalBool(data, 'alertSmsEnabled') &&
+        isOptionalBool(data, 'alertInAppEnabled') &&
+        isOptionalBool(data, 'autoSendTokenAlert') &&
+        isOptionalBool(data, 'autoSendFollowUpReminders') &&
         isOptionalString(data, 'hospitalNoticeBanner', 400) &&
         data.updatedByEmail is string && data.updatedByEmail.size() >= 3 && data.updatedByEmail.size() <= 160 &&
         isValidTimestamp(data.updatedAt);

@@ -22,8 +22,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.*
+import com.example.data.firebase.HospitalFeatureConfig
 import com.example.ui.components.*
 import com.example.ui.theme.*
+import com.example.util.PatientAlertDispatcher
 import com.example.viewmodel.MediCareUiState
 
 // Screen 8: Step-by-Step Appointment Booking (7 Steps)
@@ -322,6 +324,9 @@ fun AppointmentBookingScreen(
 @Composable
 fun AppointmentConfirmationScreen(
     appointment: Appointment,
+    patientPhone: String = "",
+    featureConfig: HospitalFeatureConfig = HospitalFeatureConfig(),
+    onActionFeedback: (String) -> Unit = {},
     onViewOpdToken: () -> Unit,
     onGoToAppointments: () -> Unit,
     onGoDashboard: () -> Unit
@@ -378,7 +383,28 @@ fun AppointmentConfirmationScreen(
             KeyValueRow("Fee", formatInr(appointment.feeInr), valueColor = MediTeal, boldValue = true)
         }
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(14.dp))
+        val confirmAlertMessage = PatientAlertDispatcher.buildTokenAlertMessage(
+            patientName = appointment.patientName,
+            tokenNumber = appointment.tokenNumber,
+            doctorName = appointment.doctorName,
+            clinicOrHospital = appointment.roomNumber,
+            date = appointment.date,
+            timeSlot = appointment.timeSlot,
+            estimatedWaitMins = appointment.estimatedWaitMins
+        )
+        PatientAlertActionRow(
+            featureConfig = featureConfig,
+            recipientPhone = patientPhone,
+            messageText = confirmAlertMessage,
+            whatsAppLabel = "WhatsApp Token",
+            smsLabel = "SMS Token",
+            tagPrefix = "confirm_token",
+            onFeedback = onActionFeedback,
+            modifier = Modifier.widthIn(max = 500.dp)
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
         Button(
             onClick = onViewOpdToken,
             shape = RoundedCornerShape(14.dp),
@@ -700,6 +726,8 @@ fun AppointmentDetailsScreen(
 fun OpdTokenScreen(
     appointment: Appointment,
     patientId: String,
+    patientPhone: String = "",
+    featureConfig: HospitalFeatureConfig = HospitalFeatureConfig(),
     onBack: () -> Unit,
     onViewQueueStatus: () -> Unit,
     onActionFeedback: (String) -> Unit
@@ -795,6 +823,26 @@ fun OpdTokenScreen(
                 }
             }
 
+            val tokenShareMsg = PatientAlertDispatcher.buildTokenAlertMessage(
+                patientName = appointment.patientName,
+                tokenNumber = appointment.tokenNumber,
+                doctorName = appointment.doctorName,
+                clinicOrHospital = appointment.roomNumber,
+                date = appointment.date,
+                timeSlot = appointment.timeSlot,
+                estimatedWaitMins = appointment.estimatedWaitMins
+            )
+            PatientAlertActionRow(
+                featureConfig = featureConfig,
+                recipientPhone = patientPhone,
+                messageText = tokenShareMsg,
+                whatsAppLabel = "Send on WhatsApp",
+                smsLabel = "Send via SMS",
+                tagPrefix = "opd_token_pass",
+                onFeedback = onActionFeedback,
+                modifier = Modifier.widthIn(max = 460.dp)
+            )
+
             Button(
                 onClick = onViewQueueStatus,
                 shape = RoundedCornerShape(14.dp),
@@ -816,6 +864,9 @@ fun OpdTokenScreen(
 @Composable
 fun OpdQueueStatusScreen(
     appointment: Appointment,
+    patientPhone: String = "",
+    featureConfig: HospitalFeatureConfig = HospitalFeatureConfig(),
+    onActionFeedback: (String) -> Unit = {},
     onBack: () -> Unit,
     onRefreshQueue: () -> Unit
 ) {
@@ -908,6 +959,25 @@ fun OpdQueueStatusScreen(
                 KeyValueRow("Scheduled Slot", "${appointment.date} • ${appointment.timeSlot}")
                 KeyValueRow("Queue Feed", "Live Clinic Display Sync")
             }
+
+            val queueShareMsg = PatientAlertDispatcher.buildTokenAlertMessage(
+                patientName = appointment.patientName,
+                tokenNumber = appointment.tokenNumber,
+                doctorName = appointment.doctorName,
+                clinicOrHospital = appointment.roomNumber,
+                date = appointment.date,
+                timeSlot = appointment.timeSlot,
+                estimatedWaitMins = appointment.estimatedWaitMins
+            )
+            PatientAlertActionRow(
+                featureConfig = featureConfig,
+                recipientPhone = patientPhone,
+                messageText = queueShareMsg,
+                whatsAppLabel = "WhatsApp Queue Update",
+                smsLabel = "SMS Queue Update",
+                tagPrefix = "opd_queue_status",
+                onFeedback = onActionFeedback
+            )
 
             Button(
                 onClick = onRefreshQueue,
