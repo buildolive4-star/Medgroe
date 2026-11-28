@@ -457,13 +457,6 @@ fun DoctorDetailsScreen(
                                     Text(doctor.clinicName, style = MaterialTheme.typography.bodySmall, color = MediTealDark, fontWeight = FontWeight.Medium)
                                 }
                             }
-                            if (doctor.clinicName.isNotBlank()) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Outlined.Storefront, contentDescription = null, modifier = Modifier.size(15.dp), tint = MediTealDark)
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(doctor.clinicName, style = MaterialTheme.typography.bodySmall, color = MediTealDark, fontWeight = FontWeight.Medium)
-                                }
-                            }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Outlined.LocationOn, contentDescription = null, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -496,11 +489,23 @@ fun DoctorDetailsScreen(
                         boldValue = true
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text("Sample Slots", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("15-Min Available Slots (Tap to Book)", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(modifier = Modifier.height(6.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(doctor.timeSlots) { slot ->
-                            StatusPill(text = slot, containerColor = MediTealSoft, contentColor = MediTealDark)
+                        items(doctor.timeSlots.take(10)) { slot ->
+                            Surface(
+                                onClick = onBookAppointment,
+                                shape = RoundedCornerShape(10.dp),
+                                color = MediTealSoft
+                            ) {
+                                Text(
+                                    text = slot,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MediTealDark,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                )
+                            }
                         }
                     }
                 }

@@ -2,6 +2,45 @@ package com.example.data
 
 object DemoSeedData {
 
+    fun generateFifteenMinSlots(vararg windows: Pair<Int, Int>): List<String> {
+        val result = mutableListOf<String>()
+        for ((startMin, endMin) in windows) {
+            var cur = startMin
+            while (cur + 15 <= endMin) {
+                result.add(formatSlotRange(cur, cur + 15))
+                cur += 15
+            }
+        }
+        return result
+    }
+
+    private fun formatSlotRange(startMin: Int, endMin: Int): String {
+        val sh24 = startMin / 60
+        val sm = startMin % 60
+        val eh24 = endMin / 60
+        val em = endMin % 60
+        val sPeriod = if (sh24 < 12) "AM" else "PM"
+        val ePeriod = if (eh24 < 12) "AM" else "PM"
+        val sh12 = when {
+            sh24 == 0 -> 12
+            sh24 > 12 -> sh24 - 12
+            else -> sh24
+        }
+        val eh12 = when {
+            eh24 == 0 -> 12
+            eh24 > 12 -> eh24 - 12
+            else -> eh24
+        }
+        val startStr = "$sh12:${sm.toString().padStart(2, '0')}"
+        val endStr = "$eh12:${em.toString().padStart(2, '0')}"
+        return if (sPeriod == ePeriod) "$startStr - $endStr $ePeriod" else "$startStr $sPeriod - $endStr $ePeriod"
+    }
+
+    val defaultFifteenMinSlots: List<String> = generateFifteenMinSlots(
+        (9 * 60) to (12 * 60),
+        (14 * 60) to (17 * 60)
+    )
+
     val defaultPatient = PatientProfile(
         patientId = "PAT-MC-2026-4819",
         fullName = "Rohan Sharma",
@@ -34,14 +73,14 @@ object DemoSeedData {
             consultationFeeInr = 900,
             clinicName = "HeartBeat Cardiac Clinic • Indiranagar",
             hospitalName = "MediCare Multi-Speciality Hospital",
-            availableTime = "09:30 AM – 04:00 PM",
+            availableTime = "09:00 AM – 04:00 PM",
             availableToday = true,
             isFemale = false,
             rating = 4.9f,
             reviewCount = 248,
             about = "Senior Interventional Cardiologist with 16+ years of expertise in preventive cardiology, echocardiography, heart failure management, and hypertension care.",
             services = listOf("ECG & 2D Echo Review", "Preventive Cardiac Screening", "Hypertension Care", "Angiography Consultation", "Post-Cardiac Follow-up"),
-            timeSlots = listOf("09:30 AM", "10:15 AM", "11:00 AM", "12:15 PM", "02:30 PM", "03:30 PM"),
+            timeSlots = generateFifteenMinSlots((9 * 60) to (12 * 60), (14 * 60) to (16 * 60)),
             reviews = listOf(
                 DoctorReview("r1", "Rajesh Kulkarni", 5.0f, "18 Nov 2026", "Very calm and explains every ECG parameter clearly. Never rushes the consultation."),
                 DoctorReview("r2", "Sunita Menon", 4.8f, "05 Nov 2026", "Helped stabilize my father's blood pressure with minimal medication.")
@@ -68,7 +107,7 @@ object DemoSeedData {
             reviewCount = 312,
             about = "Consultant Internal Medicine specialist focusing on diabetes management, viral infections, thyroid disorders, and preventive annual health checkups.",
             services = listOf("General OPD Consultation", "Diabetes & Thyroid Care", "Fever & Infection Clinic", "Annual Health Check Review"),
-            timeSlots = listOf("09:00 AM", "10:00 AM", "11:30 AM", "01:00 PM", "04:00 PM", "05:15 PM"),
+            timeSlots = generateFifteenMinSlots((9 * 60) to (13 * 60), (16 * 60) to (18 * 60)),
             reviews = listOf(
                 DoctorReview("r3", "Karan Patel", 5.0f, "21 Nov 2026", "Accurate diagnosis and very empathetic approach. Highly recommended."),
                 DoctorReview("r4", "Neha Joshi", 4.7f, "10 Nov 2026", "Follow-up plan for my thyroid was super clear and easy to follow.")
@@ -95,7 +134,7 @@ object DemoSeedData {
             reviewCount = 195,
             about = "Renowned joint replacement and sports injury specialist known for minimally invasive arthroscopy and rapid physiotherapy rehabilitation.",
             services = listOf("Sports Injury Evaluation", "Knee & Hip Joint Care", "Spine & Back Pain Clinic", "Fracture Management"),
-            timeSlots = listOf("10:00 AM", "10:45 AM", "11:30 AM", "12:30 PM", "02:00 PM"),
+            timeSlots = generateFifteenMinSlots((10 * 60) to (13 * 60), (14 * 60) to (15 * 60)),
             reviews = listOf(
                 DoctorReview("r5", "Amitabh Sen", 5.0f, "14 Nov 2026", "My knee pain improved tremendously with his conservative rehab plan.")
             ),
@@ -121,7 +160,7 @@ object DemoSeedData {
             reviewCount = 276,
             about = "Compassionate pediatrician specializing in child immunization, newborn nutrition, pediatric respiratory care, and growth monitoring.",
             services = listOf("Child Vaccination", "Newborn Wellness Check", "Pediatric Allergy Care", "Growth & Nutrition Counseling"),
-            timeSlots = listOf("10:30 AM", "11:15 AM", "12:00 PM", "04:30 PM", "05:30 PM"),
+            timeSlots = generateFifteenMinSlots((10 * 60 + 30) to (12 * 60 + 30), (16 * 60 + 30) to (18 * 60 + 30)),
             reviews = listOf(
                 DoctorReview("r6", "Deepika Rao", 5.0f, "19 Nov 2026", "My son is never scared visiting Dr. Ananya. Extremely gentle and thorough.")
             ),
@@ -147,7 +186,7 @@ object DemoSeedData {
             reviewCount = 164,
             about = "Clinical dermatologist treating eczema, acne, hair fall disorders, and skin allergies with evidence-based medical protocols.",
             services = listOf("Clinical Skin Allergy Care", "Acne & Scar Treatment", "Hair & Scalp Clinic", "Pediatric Dermatology"),
-            timeSlots = listOf("11:00 AM", "12:00 PM", "02:00 PM", "03:30 PM", "04:30 PM"),
+            timeSlots = generateFifteenMinSlots((11 * 60) to (13 * 60), (14 * 60) to (17 * 60)),
             reviews = listOf(
                 DoctorReview("r7", "Pooja Bansal", 4.8f, "02 Nov 2026", "Honest advice without unnecessary cosmetic prescriptions.")
             ),
@@ -173,7 +212,7 @@ object DemoSeedData {
             reviewCount = 142,
             about = "Consultant Neurologist experienced in migraine clinics, stroke rehabilitation, nerve conduction diagnostics, and sleep neurology.",
             services = listOf("Migraine & Headache Clinic", "EEG & Nerve Study Review", "Vertigo Evaluation", "Stroke Follow-up"),
-            timeSlots = listOf("09:30 AM", "10:30 AM", "11:30 AM", "01:00 PM", "02:00 PM"),
+            timeSlots = generateFifteenMinSlots((9 * 60 + 30) to (12 * 60 + 30), (13 * 60) to (14 * 60 + 30)),
             reviews = listOf(
                 DoctorReview("r8", "Vivek Chawla", 4.9f, "08 Nov 2026", "Finally found lasting relief from chronic migraines under his care.")
             ),
@@ -196,7 +235,7 @@ object DemoSeedData {
             patientRelation = "Self",
             consultationType = ConsultationType.OPD,
             date = "28 Nov 2026",
-            timeSlot = "10:15 AM",
+            timeSlot = "10:15 - 10:30 AM",
             tokenNumber = "OPD-108",
             reason = "Routine cardiac checkup and BP review",
             feeInr = 900,
@@ -217,7 +256,7 @@ object DemoSeedData {
             patientRelation = "Son",
             consultationType = ConsultationType.FOLLOW_UP,
             date = "30 Nov 2026",
-            timeSlot = "11:15 AM",
+            timeSlot = "11:15 - 11:30 AM",
             tokenNumber = "OPD-214",
             reason = "Seasonal flu vaccination & growth check",
             feeInr = 650,
@@ -238,7 +277,7 @@ object DemoSeedData {
             patientRelation = "Self",
             consultationType = ConsultationType.OPD,
             date = "12 Nov 2026",
-            timeSlot = "09:30 AM",
+            timeSlot = "9:30 - 9:45 AM",
             tokenNumber = "OPD-042",
             reason = "Mild viral fever & fatigue evaluation",
             feeInr = 600,
@@ -259,7 +298,7 @@ object DemoSeedData {
             patientRelation = "Father",
             consultationType = ConsultationType.OPD,
             date = "02 Nov 2026",
-            timeSlot = "12:30 PM",
+            timeSlot = "12:30 - 12:45 PM",
             tokenNumber = "OPD-119",
             reason = "Lower back stiffness consultation",
             feeInr = 1000,
@@ -511,7 +550,7 @@ object DemoSeedData {
 
     val faqs = listOf(
         FaqItem("How does the Digital OPD Token work?", "Once you book an appointment, MediCare assigns a live queue token (e.g., OPD-108). You can track the currently serving token in real time from the OPD Queue Status screen."),
-        FaqItem("Can I book an appointment for my family members?", "Yes! Add your parents, spouse, or children under Family Members and select them directly during Step 2 of Appointment Booking."),
+        FaqItem("Can I book an appointment for my family members?", "Yes! Add your parents, spouse, or children under Family Members and select them directly on the single-page Appointment Booking screen."),
         FaqItem("How do I reschedule or cancel an appointment?", "Open My Appointments, go to the Upcoming tab, and tap Reschedule or Cancel on any appointment card. Changes take effect immediately."),
         FaqItem("Are payments made in this prototype real?", "No. This app is currently in testing prototype mode — all UPI, Card, and Net Banking checkouts use safe demo simulation without charging any account."),
         FaqItem("How can I download my prescriptions and lab reports?", "Open Medical Records or Lab Reports, select any document, and use the Download PDF or Print buttons.")

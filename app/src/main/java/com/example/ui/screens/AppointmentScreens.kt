@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -28,7 +29,7 @@ import com.example.ui.theme.*
 import com.example.util.PatientAlertDispatcher
 import com.example.viewmodel.MediCareUiState
 
-// Screen 8: Step-by-Step Appointment Booking (7 Steps)
+// Screen 8: Single-Page Instant Appointment Booking (Name + Date + 15-Min Time Slot + Book)
 @Composable
 fun AppointmentBookingScreen(
     uiState: MediCareUiState,
@@ -45,27 +46,173 @@ fun AppointmentBookingScreen(
     ) -> Unit
 ) {
     val selectedDoctor = uiState.doctors.find { it.id == initialDoctorId } ?: uiState.doctors.first()
-    var step by remember { mutableIntStateOf(1) }
-    var consultationType by remember { mutableStateOf(ConsultationType.OPD) }
+    val allSlots = remember(selectedDoctor) {
+        selectedDoctor.timeSlots.ifEmpty { DemoSeedData.defaultFifteenMinSlots }
+    }
 
     val patientChoices = remember(uiState.patientProfile, uiState.familyMembers) {
         listOf(uiState.patientProfile.fullName to "Self") +
             uiState.familyMembers.map { it.name to it.relation }
     }
-    var selectedPatient by remember { mutableStateOf(patientChoices.first()) }
+    var patientName by remember(uiState.patientProfile.fullName) {
+        mutableStateOf(uiState.patientProfile.fullName)
+    }
+    var patientRelation by remember { mutableStateOf("Self") }
 
-    val dateOptions = listOf("27 Nov 2026", "28 Nov 2026", "29 Nov 2026", "30 Nov 2026", "01 Dec 2026")
-    var selectedDate by remember { mutableStateOf(dateOptions[1]) }
-    var selectedSlot by remember { mutableStateOf(selectedDoctor.timeSlots.first()) }
-    var reason by remember { mutableStateOf("") }
+    val dateOptions = remember {
+        listOf(
+            "Today" to "28 Nov 2026",
+            "Sun" to "29 Nov 2026",
+            "Mon" to "30 Nov 2026",
+            "Tue" to "01 Dec 2026",
+            "Wed" to "02 Dec 2026",
+            "Thu" to "03 Dec 2026"
+        )
+    }
+    var selectedDate by remember { mutableStateOf(dateOptions.first().second) }
+    var sessionFilter by remember { mutableStateOf("All") }
+
+    val filteredSlots = remember(allSlots, sessionFilter) {
+        when (sessionFilter) {
+            "Morning" -> allSlots.filter { it.endsWith("AM") }
+            "Afternoon" -> allSlots.filter { it.endsWith("PM") }
+            else -> allSlots
+        }.ifEmpty { allSlots }
+    }
+    var selectedSlot by remember(selectedDoctor.id) { mutableStateOf(allSlots.first()) }
+    LaunchedEffect(filteredSlots) {
+        if (selectedSlot !in filteredSlots && filteredSlots.isNotEmpty()) {
+            selectedSlot = filteredSlots.first()
+        }
+    }
+
+    // Auto-detect OPD vs Follow-up from patient's historical visits (never ask the user)
+    val historicalVisitDate = remember(
+        selectedDoctor.id,
+        selectedDoctor.name,
+        patientName,
+        uiState.appointments,
+        uiState.prescriptions,
+        uiState.medicalHistory
+    ) {
+        val cleanName = patientName.trim()
+        val pastApt = uiState.appointments.firstOrNull { apt ->
+            apt.doctorId == selectedDoctor.id &&
+                apt.status != AppointmentStatus.CANCELLED &&
+                (cleanName.isBlank() || apt.patientName.equals(cleanName, ignoreCase = true))
+        }
+        val pastRx = uiState.prescriptions.firstOrNull { rx ->
+            rx.doctorName.equals(selectedDoctor.name, ignoreCase = true) &&
+                (cleanName.isBlank() || rx.patientName.equals(cleanName, ignoreCase = true))
+        }
+        val pastHistory = if (cleanName.equals(uiState.patientProfile.fullName, ignoreCase = true)) {
+            uiState.medicalHistory.firstOrNull { it.doctorName.equals(selectedDoctor.name, ignoreCase = true) }
+        } else null
+
+        pastApt?.date ?: pastRx?.date ?: pastHistory?.diagnosedDate
+    }
+    val autoConsultationType = if (historicalVisitDate != null) {
+        ConsultationType.FOLLOW_UP
+    } else {
+        ConsultationType.OPD
+    }
+
+    val canBook = patientName.trim().isNotEmpty() && !uiState.isLoading
 
     Scaffold(
         topBar = {
             MediCareTopBar(
-                title = "Book Appointment",
-                subtitle = "Step $step of 7 • ${selectedDoctor.name}",
-                onBack = { if (step > 1) step-- else onBack() }
+                title = "Quick Book Appointment",
+                subtitle = "${selectedDoctor.name} • ${selectedDoctor.specialization}",
+                onBack = onBack
             )
+        },
+        bottomBar = {
+            Surface(
+                shadowElevation = 10.dp,
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "$selectedDate • $selectedSlot",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "${patientName.trim().ifBlank { "Enter patient name" }} • ${autoConsultationType.label}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
+                        Text(
+                            text = formatInr(selectedDoctor.consultationFeeInr),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MediTeal
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            val cleanName = patientName.trim().ifBlank { uiState.patientProfile.fullName }
+                            val autoReason = if (autoConsultationType == ConsultationType.FOLLOW_UP) {
+                                "Follow-up consultation (Previous visit: $historicalVisitDate)"
+                            } else {
+                                "OPD consultation"
+                            }
+                            onConfirmBooking(
+                                selectedDoctor,
+                                cleanName,
+                                patientRelation,
+                                autoConsultationType,
+                                selectedDate,
+                                selectedSlot,
+                                autoReason
+                            )
+                        },
+                        enabled = canBook,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MediTeal,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(56.dp)
+                            .testTag("booking_next_or_confirm_button")
+                    ) {
+                        if (uiState.isLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(22.dp),
+                                color = Color.White,
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Book Appointment",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
         }
     ) { padding ->
         Column(
@@ -77,245 +224,235 @@ fun AppointmentBookingScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Progress Indicator
-            LinearProgressIndicator(
-                progress = { step / 7f },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(8.dp)
-                    .clip(RoundedCornerShape(50)),
-                color = MediTeal,
-                trackColor = MediTealSoft
-            )
-
-            // Doctor Mini Header
+            // 1. Compact Doctor Info + Auto-Detected Visit Badge
             MediCareCard(contentPadding = PaddingValues(14.dp), modifier = Modifier.fillMaxWidth()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    DoctorAvatar(selectedDoctor.isFemale, selectedDoctor.name, 48.dp)
+                    DoctorAvatar(selectedDoctor.isFemale, selectedDoctor.name, 56.dp)
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(selectedDoctor.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text("${selectedDoctor.specialization} • ${formatInr(selectedDoctor.consultationFeeInr)}", style = MaterialTheme.typography.bodySmall, color = MediTeal)
-                    }
-                }
-            }
-
-            MediCareCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(20.dp)) {
-                when (step) {
-                    1 -> {
-                        Text("Step 1: Select Consultation Type", style = MaterialTheme.typography.titleLarge)
-                        Spacer(modifier = Modifier.height(12.dp))
-                        ConsultationType.entries.forEach { type ->
-                            val selected = consultationType == type
-                            Surface(
-                                onClick = { consultationType = type },
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (selected) MediTealSoft else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 5.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(16.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    RadioButton(selected = selected, onClick = { consultationType = type })
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Column {
-                                        Text(type.label, style = MaterialTheme.typography.titleMedium)
-                                        Text(
-                                            if (type == ConsultationType.OPD) "New outpatient consultation with digital token"
-                                            else "Review reports or ongoing prescription",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    2 -> {
-                        Text("Step 2: Select Patient", style = MaterialTheme.typography.titleLarge)
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text("Book for yourself or any linked family member.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(modifier = Modifier.height(12.dp))
-                        patientChoices.forEach { pair ->
-                            val selected = selectedPatient == pair
-                            Surface(
-                                onClick = { selectedPatient = pair },
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (selected) MediTealSoft else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 4.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        RadioButton(selected = selected, onClick = { selectedPatient = pair })
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(pair.first, style = MaterialTheme.typography.titleMedium)
-                                    }
-                                    StatusPill(pair.second, MediTealSoft, MediTealDark)
-                                }
-                            }
-                        }
-                    }
-
-                    3 -> {
-                        Text("Step 3: Select Appointment Date", style = MaterialTheme.typography.titleLarge)
-                        Spacer(modifier = Modifier.height(12.dp))
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(dateOptions) { date ->
-                                val selected = selectedDate == date
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = { selectedDate = date },
-                                    label = { Text(date, modifier = Modifier.padding(vertical = 8.dp)) }
-                                )
-                            }
-                        }
-                    }
-
-                    4 -> {
-                        Text("Step 4: Select Available Time Slot", style = MaterialTheme.typography.titleLarge)
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text("Selected date: $selectedDate", style = MaterialTheme.typography.bodySmall, color = MediTeal)
-                        Spacer(modifier = Modifier.height(12.dp))
-                        selectedDoctor.timeSlots.chunked(2).forEach { rowSlots ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                rowSlots.forEach { slot ->
-                                    val selected = selectedSlot == slot
-                                    OutlinedButton(
-                                        onClick = { selectedSlot = slot },
-                                        colors = ButtonDefaults.outlinedButtonColors(
-                                            containerColor = if (selected) MediTeal else Color.Transparent,
-                                            contentColor = if (selected) Color.White else MaterialTheme.colorScheme.onSurface
-                                        ),
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Text(slot)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    5 -> {
-                        Text("Step 5: Reason for Visit", style = MaterialTheme.typography.titleLarge)
-                        Spacer(modifier = Modifier.height(8.dp))
-                        OutlinedTextField(
-                            value = reason,
-                            onValueChange = { reason = it },
-                            label = { Text("Symptoms or Reason for Consultation") },
-                            placeholder = { Text("e.g., Routine BP checkup, mild fever, report review...") },
-                            minLines = 3,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("booking_reason_input")
-                        )
-                    }
-
-                    6 -> {
-                        Text("Step 6: Booking Summary", style = MaterialTheme.typography.titleLarge)
-                        Spacer(modifier = Modifier.height(12.dp))
-                        KeyValueRow("Doctor", selectedDoctor.name, boldValue = true)
-                        KeyValueRow("Department", selectedDoctor.department)
-                        KeyValueRow("Consultation Type", consultationType.label)
-                        KeyValueRow("Patient", "${selectedPatient.first} (${selectedPatient.second})")
-                        KeyValueRow("Date & Time", "$selectedDate • $selectedSlot", boldValue = true)
-                        KeyValueRow("Reason", reason.ifBlank { "General clinical consultation" })
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                        KeyValueRow(
-                            "Consultation Fee",
-                            formatInr(selectedDoctor.consultationFeeInr),
-                            valueColor = MediTeal,
-                            boldValue = true
-                        )
-                    }
-
-                    7 -> {
-                        Text("Step 7: Confirm Appointment", style = MaterialTheme.typography.titleLarge)
-                        Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            "Confirming will immediately generate your Appointment ID and live OPD Token Number, saved to your device.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = selectedDoctor.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Surface(
-                            color = MediSuccessBg,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth()
+                        Text(
+                            text = "${selectedDoctor.specialization} • ${selectedDoctor.clinicName.ifBlank { selectedDoctor.hospitalName }}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Filled.Verified, contentDescription = null, tint = MediSuccess)
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(
-                                    "${selectedDoctor.name} • $selectedDate at $selectedSlot\nPatient: ${selectedPatient.first}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MediTealDeep
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                if (step > 1) {
-                    OutlinedButton(
-                        onClick = { step-- },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f).height(50.dp)
-                    ) {
-                        Text("Previous")
-                    }
-                }
-                Button(
-                    onClick = {
-                        if (step < 7) {
-                            step++
-                        } else {
-                            onConfirmBooking(
-                                selectedDoctor,
-                                selectedPatient.first,
-                                selectedPatient.second,
-                                consultationType,
-                                selectedDate,
-                                selectedSlot,
-                                reason
+                            StatusPill(
+                                text = if (historicalVisitDate != null) {
+                                    "Follow-up • Last visit $historicalVisitDate"
+                                } else {
+                                    "First Visit • Auto-detected"
+                                },
+                                containerColor = if (historicalVisitDate != null) MediInfoBg else MediTealSoft,
+                                contentColor = if (historicalVisitDate != null) MediInfo else MediTealDark
                             )
                         }
-                    },
-                    enabled = !uiState.isLoading,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(50.dp)
-                        .testTag("booking_next_or_confirm_button")
-                ) {
-                    if (uiState.isLoading) {
-                        CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
-                    } else {
-                        Text(if (step < 7) "Continue" else "Confirm Booking")
                     }
                 }
             }
+
+            // 2. Patient Name (Direct Input + 1-Tap Family Chips)
+            MediCareCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp)) {
+                Text(
+                    text = "Patient Name",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = patientName,
+                    onValueChange = { typed ->
+                        patientName = typed
+                        val match = patientChoices.firstOrNull { it.first.equals(typed.trim(), ignoreCase = true) }
+                        patientRelation = match?.second ?: "Guest"
+                    },
+                    placeholder = { Text("Enter patient full name") },
+                    leadingIcon = { Icon(Icons.Filled.Person, contentDescription = null, tint = MediTeal) },
+                    trailingIcon = {
+                        if (patientName.isNotEmpty()) {
+                            IconButton(onClick = { patientName = "" }) {
+                                Icon(Icons.Default.Close, contentDescription = "Clear name")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .testTag("booking_patient_name_input")
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(patientChoices) { (name, relation) ->
+                        val isSelected = patientName.equals(name, ignoreCase = true)
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = {
+                                patientName = name
+                                patientRelation = relation
+                            },
+                            label = {
+                                Text(
+                                    text = "$name ($relation)",
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MediTealSoft,
+                                selectedLabelColor = MediTealDark
+                            ),
+                            modifier = Modifier.testTag("booking_patient_chip_${relation.lowercase()}")
+                        )
+                    }
+                }
+            }
+
+            // 3. Date & 15-Min Time Slot (Together on Same Page)
+            MediCareCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Select Date",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = selectedDate,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MediTeal,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(dateOptions) { (dayLabel, fullDate) ->
+                        val isSelected = selectedDate == fullDate
+                        val shortDate = fullDate.removeSuffix(" 2026")
+                        Surface(
+                            onClick = { selectedDate = fullDate },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isSelected) MediTeal else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            border = if (isSelected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .widthIn(min = 84.dp)
+                                .testTag("booking_date_${shortDate.replace(" ", "_").lowercase()}")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = dayLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (isSelected) Color.White.copy(alpha = 0.9f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = shortDate,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "Select Time Slot",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "15-minute intervals • ${filteredSlots.size} slots",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("All", "Morning", "Afternoon").forEach { session ->
+                        FilterChip(
+                            selected = sessionFilter == session,
+                            onClick = { sessionFilter = session },
+                            label = { Text(session, style = MaterialTheme.typography.labelLarge) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MediTealSoft,
+                                selectedLabelColor = MediTealDark
+                            )
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+
+                filteredSlots.chunked(2).forEach { rowSlots ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        rowSlots.forEach { slot ->
+                            val isSelected = selectedSlot == slot
+                            Surface(
+                                onClick = { selectedSlot = slot },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (isSelected) MediTeal else MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(
+                                    width = if (isSelected) 2.dp else 1.dp,
+                                    color = if (isSelected) MediTeal else MaterialTheme.colorScheme.outlineVariant
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 50.dp)
+                                    .testTag("booking_slot_${slot.replace(" ", "_").replace(":", "")}")
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp)
+                                ) {
+                                    Text(
+                                        text = slot,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                        color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                        if (rowSlots.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
         }
     }
 }
@@ -599,8 +736,8 @@ private fun RescheduleAppointmentDialog(
     onDismiss: () -> Unit,
     onConfirm: (String, String) -> Unit
 ) {
-    val dates = listOf("29 Nov 2026", "30 Nov 2026", "02 Dec 2026", "04 Dec 2026")
-    val slots = listOf("09:30 AM", "11:00 AM", "02:30 PM", "04:00 PM")
+    val dates = listOf("28 Nov 2026", "29 Nov 2026", "30 Nov 2026", "01 Dec 2026", "02 Dec 2026")
+    val slots = DemoSeedData.defaultFifteenMinSlots
     var chosenDate by remember { mutableStateOf(dates.first()) }
     var chosenSlot by remember { mutableStateOf(slots.first()) }
 
@@ -615,7 +752,7 @@ private fun RescheduleAppointmentDialog(
                         FilterChip(selected = chosenDate == d, onClick = { chosenDate = d }, label = { Text(d) })
                     }
                 }
-                Text("Select a new time slot:", style = MaterialTheme.typography.labelLarge)
+                Text("Select a 15-min time slot:", style = MaterialTheme.typography.labelLarge)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(slots) { s ->
                         FilterChip(selected = chosenSlot == s, onClick = { chosenSlot = s }, label = { Text(s) })

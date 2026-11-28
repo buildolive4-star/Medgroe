@@ -543,7 +543,7 @@ private fun MediCareNavHost(
             )
         }
 
-        // 8. Appointment Booking (7 Steps)
+        // 8. Single-Page Instant Appointment Booking
         composable(MediCareRoutes.APPOINTMENT_BOOKING) { entry ->
             if (!cfg.patientBookingEnabled && !isSuper) {
                 FeatureLockedPlaceholder("Appointment Booking", onBack = { navController.popBackStack() })
@@ -556,7 +556,7 @@ private fun MediCareNavHost(
                     onConfirmBooking = { doc, patientName, relation, type, date, slot, reason ->
                         viewModel.bookAppointment(doc, patientName, relation, type, date, slot, reason) { aptId ->
                             navController.navigate(MediCareRoutes.appointmentConfirmation(aptId)) {
-                                popUpTo(MediCareRoutes.DOCTOR_SEARCH) { inclusive = false }
+                                popUpTo(MediCareRoutes.APPOINTMENT_BOOKING) { inclusive = true }
                             }
                         }
                     }
