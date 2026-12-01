@@ -693,9 +693,46 @@ fun DoctorFollowUpsScreen(
 }
 
 @Composable
-fun DoctorScheduleScreen(uiState: HmsSuiteUiState, onBack: () -> Unit, onToggleDay: (String) -> Unit, onToast: (String) -> Unit) {
-    Scaffold(topBar = { MediCareTopBar("Doctor Weekly Schedule", uiState.doctorProfile.department, onBack = onBack) }) { padding ->
+fun DoctorScheduleScreen(
+    uiState: HmsSuiteUiState,
+    onBack: () -> Unit,
+    onToggleDay: (String) -> Unit,
+    onUpdateDayTiming: (day: String, newWindow: String, totalSlots: Int) -> Unit = { _, _, _ -> },
+    onToast: (String) -> Unit
+) {
+    val timingPresets = remember {
+        listOf(
+            Triple("09:00 AM – 05:00 PM", "Till 5 PM", 28),
+            Triple("09:00 AM – 07:00 PM", "Till 7 PM", 36),
+            Triple("09:00 AM – 09:00 PM", "Till 9 PM", 44),
+            Triple("09:00 AM – 10:00 PM", "Till 10 PM", 48),
+            Triple("05:00 PM – 10:00 PM", "Eve 5–10 PM", 20)
+        )
+    }
+
+    Scaffold(topBar = { MediCareTopBar("Doctor / Clinic OPD Schedule", "Slots up to 10:00 PM", onBack = onBack) }) { padding ->
         LazyColumn(modifier = Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item {
+                Surface(
+                    color = MediTealSoft,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Filled.Schedule, contentDescription = null, tint = MediTealDark, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Adjust your daily clinic OPD hours up to 10:00 PM (15-min slots auto-update for patients).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MediTealDeep,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
             items(uiState.doctorSchedule, key = { it.day }) { d ->
                 MediCareCard(modifier = Modifier.fillMaxWidth()) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -703,16 +740,31 @@ fun DoctorScheduleScreen(uiState: HmsSuiteUiState, onBack: () -> Unit, onToggleD
                             Text(d.day, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             Text("${d.shiftOrOpdTime} • ${d.wardOrClinic}", style = MaterialTheme.typography.bodySmall, color = MediTeal)
                             if (d.totalSlots > 0) {
-                                Text("Booked: ${d.bookedSlots} / ${d.totalSlots} slots", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Booked: ${d.bookedSlots} / ${d.totalSlots} slots (15-min)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                         Switch(checked = d.isAvailable, onCheckedChange = { onToggleDay(d.day) })
                     }
+                    if (d.isAvailable) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(timingPresets) { (window, shortLabel, slotCount) ->
+                                FilterChip(
+                                    selected = d.shiftOrOpdTime.equals(window, ignoreCase = true),
+                                    onClick = { onUpdateDayTiming(d.day, window, slotCount) },
+                                    label = { Text(shortLabel, style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                )
+                            }
+                        }
+                    }
                 }
             }
             item {
-                OutlinedButton(onClick = { onToast("Schedule change request sent to Hospital Admin") }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Request Schedule Change")
+                OutlinedButton(
+                    onClick = { onToast("OPD availability up to 10:00 PM synced with Patient Booking") },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) {
+                    Text("Sync Clinic Availability")
                 }
             }
         }

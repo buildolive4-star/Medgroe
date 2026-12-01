@@ -34,15 +34,21 @@ fun DoctorSearchScreen(
     onDoctorClick: (String) -> Unit,
     onBookDoctor: (String) -> Unit
 ) {
-    var searchQuery by remember(initialQuery) { mutableStateOf(initialQuery) }
-    var showSuggestions by remember { mutableStateOf(false) }
-    var selectedDepartment by remember { mutableStateOf("All") }
-    var availableTodayOnly by remember { mutableStateOf(false) }
-    var sortOption by remember { mutableStateOf("Default") }
-
     val departments = remember(uiState.doctors) {
         listOf("All") + uiState.doctors.map { it.department }.distinct()
     }
+    val initialMatchedDept = remember(initialQuery, departments) {
+        departments.firstOrNull { it != "All" && it.equals(initialQuery.trim(), ignoreCase = true) }
+    }
+    var searchQuery by remember(initialQuery, initialMatchedDept) {
+        mutableStateOf(if (initialMatchedDept != null) "" else initialQuery)
+    }
+    var showSuggestions by remember { mutableStateOf(false) }
+    var selectedDepartment by remember(initialMatchedDept) {
+        mutableStateOf(initialMatchedDept ?: "All")
+    }
+    var availableTodayOnly by remember { mutableStateOf(false) }
+    var sortOption by remember { mutableStateOf("Default") }
 
     val suggestions = remember(uiState.doctors, searchQuery) {
         SmartSearchEngine.buildSuggestions(

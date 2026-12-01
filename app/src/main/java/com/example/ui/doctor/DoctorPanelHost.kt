@@ -476,7 +476,15 @@ fun DoctorPanelHost(
                         if (!cfg.doctorScheduleLeaveEnabled && !isSuper) {
                             FeatureLockedPlaceholder("Doctor Schedule", onBack = { navController.popBackStack() })
                         } else {
-                            DoctorScheduleScreen(uiState = uiState, onBack = { navController.popBackStack() }, onToggleDay = { viewModel.toggleDoctorScheduleDay(it) }, onToast = { viewModel.showToast(it) })
+                            DoctorScheduleScreen(
+                                uiState = uiState,
+                                onBack = { navController.popBackStack() },
+                                onToggleDay = { viewModel.toggleDoctorScheduleDay(it) },
+                                onUpdateDayTiming = { day, window, slots ->
+                                    viewModel.updateDoctorScheduleTiming(day, window, slots)
+                                },
+                                onToast = { viewModel.showToast(it) }
+                            )
                         }
                     }
                     composable(DoctorRoutes.LEAVE) {

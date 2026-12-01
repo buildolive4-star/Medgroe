@@ -491,6 +491,9 @@ private fun MediCareNavHost(
                 onOpenOpdToken = { aptId -> navController.navigate(MediCareRoutes.opdToken(aptId)) },
                 onOpenOpdQueue = { aptId -> navController.navigate(MediCareRoutes.opdQueue(aptId)) },
                 onRefreshOpdQueue = { aptId -> viewModel.refreshOpdQueue(aptId) },
+                onModifyAppointmentTiming = { aptId, newDate, newSlot ->
+                    viewModel.rescheduleAppointment(aptId, newDate, newSlot)
+                },
                 onOpenLabReports = { navController.navigate(MediCareRoutes.LAB_REPORTS) },
                 onOpenIpdDashboard = { navController.navigate(MediCareRoutes.IPD_DASHBOARD) },
                 onOpenAppointmentDetails = { aptId -> navController.navigate(MediCareRoutes.appointmentDetails(aptId)) },
@@ -623,13 +626,18 @@ private fun MediCareNavHost(
             } else {
                 val aptId = entry.arguments?.getString("appointmentId") ?: ""
                 val apt = uiState.appointments.find { it.id == aptId } ?: uiState.appointments.first()
+                val matchedDoc = uiState.doctors.find { it.id == apt.doctorId }
                 OpdTokenScreen(
                     appointment = apt,
                     patientId = uiState.patientProfile.patientId,
+                    doctor = matchedDoc,
                     patientPhone = uiState.patientProfile.mobile,
                     featureConfig = cfg,
                     onBack = { navController.popBackStack() },
                     onViewQueueStatus = { navController.navigate(MediCareRoutes.opdQueue(apt.id)) },
+                    onModifyTiming = { newDate, newSlot ->
+                        viewModel.rescheduleAppointment(apt.id, newDate, newSlot)
+                    },
                     onActionFeedback = { viewModel.showMessage(it) }
                 )
             }
@@ -642,13 +650,18 @@ private fun MediCareNavHost(
             } else {
                 val aptId = entry.arguments?.getString("appointmentId") ?: ""
                 val apt = uiState.appointments.find { it.id == aptId } ?: uiState.appointments.first()
+                val matchedDoc = uiState.doctors.find { it.id == apt.doctorId }
                 OpdQueueStatusScreen(
                     appointment = apt,
+                    doctor = matchedDoc,
                     patientPhone = uiState.patientProfile.mobile,
                     featureConfig = cfg,
                     onActionFeedback = { viewModel.showMessage(it) },
                     onBack = { navController.popBackStack() },
-                    onRefreshQueue = { viewModel.refreshOpdQueue(apt.id) }
+                    onRefreshQueue = { viewModel.refreshOpdQueue(apt.id) },
+                    onModifyTiming = { newDate, newSlot ->
+                        viewModel.rescheduleAppointment(apt.id, newDate, newSlot)
+                    }
                 )
             }
         }

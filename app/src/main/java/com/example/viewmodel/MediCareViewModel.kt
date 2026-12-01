@@ -488,17 +488,61 @@ class MediCareViewModel(
     }
 
     fun rescheduleAppointment(appointmentId: String, newDate: String, newSlot: String) {
+        val target = _uiState.value.appointments.find { it.id == appointmentId } ?: return
+        val slotMins = DemoSeedData.slotStartMinutes(newSlot)
+        val slotIndex = ((slotMins - 9 * 60).coerceAtLeast(0) / 15)
+        val dateShift = (newDate.hashCode().and(0x7FFFFFFF)) % 3
+        val newTokenInt = 104 + (slotIndex * 2) + dateShift
+        val patientsAhead = when {
+            slotMins < 12 * 60 -> 2 + (slotIndex % 3)
+            slotMins < 17 * 60 -> 1 + (slotIndex % 3)
+            else -> 2 + (slotIndex % 4)
+        }
+        val newServing = (newTokenInt - patientsAhead).coerceAtLeast(100)
+        val newWaitMins = (newTokenInt - newServing).coerceAtLeast(1) * 4
+        val newTokenStr = "OPD-$newTokenInt"
+
         val updated = _uiState.value.appointments.map {
             if (it.id == appointmentId) {
-                it.copy(date = newDate, timeSlot = newSlot, status = AppointmentStatus.UPCOMING)
+                it.copy(
+                    date = newDate,
+                    timeSlot = newSlot,
+                    tokenNumber = newTokenStr,
+                    myTokenNumberInt = newTokenInt,
+                    currentServingToken = newServing,
+                    estimatedWaitMins = newWaitMins,
+                    status = AppointmentStatus.UPCOMING
+                )
             } else it
         }
         localRepo.saveAppointments(updated)
         _uiState.update { it.copy(appointments = updated) }
         viewModelScope.launch {
-            firestoreRepo.updateAppointmentSchedule(appointmentId, newDate, newSlot)
+            firestoreRepo.updateAppointmentSchedule(
+                appointmentId = appointmentId,
+                newDate = newDate,
+                newSlot = newSlot,
+                tokenNumber = newTokenStr,
+                myTokenNumberInt = newTokenInt,
+                currentServingToken = newServing,
+                estimatedWaitMins = newWaitMins
+            )
+            firestoreRepo.publishHospitalSyncEvent(
+                recordId = appointmentId,
+                eventType = "APPOINTMENT_MODIFIED",
+                title = "Timing Modified: ${target.patientName} → ${target.doctorName}",
+                subtitle = "$newTokenStr • $newSlot",
+                patientName = target.patientName,
+                department = target.doctorDepartment,
+                status = "WAITING",
+                priority = "NORMAL",
+                details = "Queue auto-adjusted on the fly to $newDate • $newSlot (Token $newTokenStr, Wait ~$newWaitMins mins)",
+                amountInr = target.feeInr,
+                authorName = target.patientName,
+                authorRole = "PATIENT"
+            )
         }
-        showMessage("Rescheduled to $newDate at $newSlot")
+        showMessage("Timing updated to $newDate • $newSlot — Queue adjusted (Token $newTokenStr, ~$newWaitMins min wait)")
     }
 
     fun refreshOpdQueue(appointmentId: String) {

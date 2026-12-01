@@ -234,7 +234,11 @@ class MediCareFirestoreRepository(
     suspend fun updateAppointmentSchedule(
         appointmentId: String,
         newDate: String,
-        newSlot: String
+        newSlot: String,
+        tokenNumber: String? = null,
+        myTokenNumberInt: Int? = null,
+        currentServingToken: Int? = null,
+        estimatedWaitMins: Int? = null
     ): Result<Unit> {
         var path = "users/unauthenticated/appointments/$appointmentId"
         return try {
@@ -242,14 +246,17 @@ class MediCareFirestoreRepository(
             val docId = sanitizeDocId(appointmentId)
             val docRef = db.collection("users").document(uid).collection("appointments").document(docId)
             path = docRef.path
-            docRef.update(
-                mapOf(
-                    "date" to newDate.take(40),
-                    "timeSlot" to newSlot.take(40),
-                    "status" to AppointmentStatus.UPCOMING.name,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            val updates = mutableMapOf<String, Any>(
+                "date" to newDate.take(40),
+                "timeSlot" to newSlot.take(40),
+                "status" to AppointmentStatus.UPCOMING.name,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (!tokenNumber.isNullOrBlank()) updates["tokenNumber"] = tokenNumber.take(30)
+            if (myTokenNumberInt != null) updates["myTokenNumberInt"] = myTokenNumberInt
+            if (currentServingToken != null) updates["currentServingToken"] = currentServingToken
+            if (estimatedWaitMins != null) updates["estimatedWaitMins"] = estimatedWaitMins
+            docRef.update(updates).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

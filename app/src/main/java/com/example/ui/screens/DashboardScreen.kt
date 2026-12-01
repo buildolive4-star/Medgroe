@@ -53,7 +53,8 @@ import com.example.viewmodel.MediCareUiState
 import kotlinx.coroutines.launch
 import java.util.Locale
 
-// Screen 5: Patient Queue-First Dashboard (Big Search + Default Live Queue + Upfront Last Visited + Auto-Detect Nearby Doctors)
+// Screen 5: Patient Queue-First Dashboard (Compact Location Header + Big Search + All Doctor Categories + Compact Interactive Token Card)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PatientDashboardScreen(
     uiState: MediCareUiState,
@@ -78,6 +79,7 @@ fun PatientDashboardScreen(
     onOpenOpdToken: (String) -> Unit,
     onOpenOpdQueue: (String) -> Unit = { onOpenOpdToken(it) },
     onRefreshOpdQueue: (String) -> Unit = {},
+    onModifyAppointmentTiming: (String, String, String) -> Unit = { _, _, _ -> },
     onOpenLabReports: () -> Unit,
     onOpenIpdDashboard: () -> Unit,
     onOpenAppointmentDetails: (String) -> Unit,
@@ -96,10 +98,18 @@ fun PatientDashboardScreen(
     var smartSearchQuery by remember { mutableStateOf("") }
     var showSuggestions by remember { mutableStateOf(false) }
     var autoPromptedLocation by remember { mutableStateOf(false) }
-    var showManualPinBox by remember { mutableStateOf(false) }
+    var showLocationSheet by remember { mutableStateOf(false) }
     var pinOrAreaInput by remember { mutableStateOf("") }
     var pinResolveError by remember { mutableStateOf<String?>(null) }
     var isResolvingPin by remember { mutableStateOf(false) }
+    var showAllCategoriesGrid by remember { mutableStateOf(false) }
+    var showModifyTimingSheet by remember { mutableStateOf(false) }
+    var activeTokenTouchInfo by remember(upcoming?.id, upcoming?.tokenNumber, upcoming?.timeSlot) {
+        mutableStateOf<String?>(null)
+    }
+    var selectedInlineToken by remember(upcoming?.id, upcoming?.tokenNumber) {
+        mutableStateOf<Int?>(null)
+    }
 
     fun triggerLocationDetection() {
         if (!gpsEnabled) return
@@ -108,11 +118,10 @@ fun PatientDashboardScreen(
             val result = LocationAddressHelper.fetchCurrentAddress(context)
             result.onSuccess { fetched ->
                 onLocationDetected(fetched)
-                showManualPinBox = false
                 pinResolveError = null
+                showLocationSheet = false
             }.onFailure { err ->
-                onLocationDetectionFailed(err.message ?: "GPS unavailable — enter PIN or area below")
-                showManualPinBox = true
+                onLocationDetectionFailed(err.message ?: "GPS unavailable — enter PIN or area")
             }
         }
     }
@@ -126,7 +135,7 @@ fun PatientDashboardScreen(
             res.onSuccess { fetched ->
                 onManualLocationSaved(fetched)
                 pinOrAreaInput = fetched.postalCode.ifBlank { fetched.subLocality }
-                showManualPinBox = false
+                showLocationSheet = false
                 pinResolveError = null
             }.onFailure { err ->
                 pinResolveError = err.message ?: "Enter a valid 6-digit PIN or area name"
@@ -142,8 +151,7 @@ fun PatientDashboardScreen(
         if (granted) {
             triggerLocationDetection()
         } else {
-            onLocationDetectionFailed("Location permission denied — enter PIN or area below")
-            showManualPinBox = true
+            onLocationDetectionFailed("Location permission denied — tap location bar to enter PIN")
         }
     }
 
@@ -169,6 +177,13 @@ fun PatientDashboardScreen(
             rawQuery = smartSearchQuery,
             maxSuggestions = 6
         )
+    }
+
+    val allDoctorCategories = remember(uiState.doctors) {
+        val grouped = uiState.doctors.groupBy { it.department }
+        grouped.keys.toList().map { dept ->
+            Triple(dept, categoryIconForDepartment(dept), grouped[dept]?.size ?: 0)
+        }
     }
 
     val lastVisitedDoctors = remember(uiState.appointments, uiState.recentlyVisitedDoctorIds, uiState.doctors) {
@@ -210,16 +225,17 @@ fun PatientDashboardScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Header: Welcome back + Profile photo + Live Chat / SOS / Notifications
+        // 1. Compact Space-Saving Top Bar (Amazon Now / BookMyShow Style: Location Selector + Profile & Alerts)
         item {
+            val detected = uiState.detectedLocation
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(top = 4.dp),
+                    .padding(top = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -230,81 +246,113 @@ fun PatientDashboardScreen(
                     if (onOpenDrawer != null) {
                         IconButton(
                             onClick = onOpenDrawer,
-                            modifier = Modifier.testTag("dashboard_menu_button")
+                            modifier = Modifier
+                                .size(42.dp)
+                                .testTag("dashboard_menu_button")
                         ) {
                             Icon(Icons.Default.Menu, contentDescription = "Open MediCare menu")
                         }
                     }
-                    PatientAvatar(
-                        contentDescription = "Patient profile photo",
-                        size = 46.dp,
+                    Surface(
+                        onClick = { if (gpsEnabled) showLocationSheet = true },
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color.Transparent,
                         modifier = Modifier
-                            .clickable(onClick = onOpenProfile)
-                            .testTag("dashboard_profile_avatar")
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = "Welcome back, Patient",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = uiState.patientProfile.fullName,
-                            style = MaterialTheme.typography.titleLarge,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                            .weight(1f)
+                            .testTag("patient_auto_location_bar")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MediTealSoft),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (uiState.isDetectingLocation || isResolvingPin) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MediTeal
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Filled.LocationOn,
+                                        contentDescription = "Select location",
+                                        tint = MediTeal,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = when {
+                                            uiState.isDetectingLocation -> "Detecting area..."
+                                            detected != null -> detected.subLocality.ifBlank { detected.city }.ifBlank { detected.shortLocalityLabel }
+                                            else -> "Set Area / PIN"
+                                        },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Filled.KeyboardArrowDown,
+                                        contentDescription = "Change area",
+                                        tint = MediTeal,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Text(
+                                    text = when {
+                                        detected != null && detected.postalCode.isNotBlank() ->
+                                            "${detected.postalCode} • ${detected.city.ifBlank { "Saved Area" }}"
+                                        detected != null -> detected.formattedAddress
+                                        else -> "Tap for GPS or 6-digit PIN"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Spacer(modifier = Modifier.width(4.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     if (showSwitchPortal) {
                         IconButton(
                             onClick = onSwitchPortal,
-                            modifier = Modifier.testTag("patient_header_switch_portal_btn")
+                            modifier = Modifier
+                                .size(40.dp)
+                                .testTag("patient_header_switch_portal_btn")
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.SwapHoriz,
                                 contentDescription = "Switch Hospital Portal",
-                                tint = MediTealDark
-                            )
-                        }
-                    }
-                    if (chatEnabled) {
-                        IconButton(
-                            onClick = onOpenLiveChat,
-                            modifier = Modifier.testTag("dashboard_live_chat_icon")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Forum,
-                                contentDescription = "Live Hospital Chat",
-                                tint = MediTeal
-                            )
-                        }
-                    }
-                    IconButton(
-                        onClick = onOpenEmergency,
-                        modifier = Modifier.testTag("dashboard_emergency_icon")
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(MediDangerBg),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Emergency,
-                                contentDescription = "Emergency Services",
-                                tint = MediDanger,
-                                modifier = Modifier.size(20.dp)
+                                tint = MediTealDark,
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                     }
                     IconButton(
                         onClick = onOpenNotifications,
-                        modifier = Modifier.testTag("dashboard_notifications_button")
+                        modifier = Modifier
+                            .size(40.dp)
+                            .testTag("dashboard_notifications_button")
                     ) {
                         BadgedBox(
                             badge = {
@@ -317,10 +365,19 @@ fun PatientDashboardScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Notifications,
-                                contentDescription = "Notifications"
+                                contentDescription = "Notifications",
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                     }
+                    PatientAvatar(
+                        contentDescription = "Patient profile",
+                        size = 38.dp,
+                        modifier = Modifier
+                            .padding(start = 2.dp)
+                            .clickable(onClick = onOpenProfile)
+                            .testTag("dashboard_profile_avatar")
+                    )
                 }
             }
         }
@@ -331,205 +388,14 @@ fun PatientDashboardScreen(
             }
         }
 
-        // 1B. Auto-Detect GPS + Manual PIN / Area Marker & Saved Area Card
-        if (gpsEnabled) {
-            item {
-                val detected = uiState.detectedLocation
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = if (detected != null) MediTealSoft else MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(
-                        1.dp,
-                        if (detected != null) MediTeal.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outlineVariant
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("patient_auto_location_bar")
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(CircleShape)
-                                    .background(MediTeal.copy(alpha = 0.16f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (uiState.isDetectingLocation || isResolvingPin) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(18.dp),
-                                        strokeWidth = 2.dp,
-                                        color = MediTeal
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = if (detected?.isManualPin == true) Icons.Filled.PinDrop else Icons.Filled.MyLocation,
-                                        contentDescription = "Patient area location",
-                                        tint = MediTeal,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = when {
-                                        uiState.isDetectingLocation -> "Detecting GPS location..."
-                                        detected != null -> detected.shortLocalityLabel
-                                        else -> "Set Your Area or PIN Code"
-                                    },
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MediTealDeep,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = when {
-                                        uiState.isDetectingLocation -> "Finding nearby clinics & OPD doctors"
-                                        detected != null && detected.isManualPin -> "Saved Area • ${detected.formattedAddress}"
-                                        detected != null -> "Live GPS Saved • ${detected.formattedAddress}"
-                                        uiState.locationError != null -> uiState.locationError
-                                        else -> "Use GPS or enter 6-digit PIN / Area to see nearby doctors"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (uiState.locationError != null && detected == null) MediWarning else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Button(
-                                onClick = {
-                                    if (LocationAddressHelper.hasLocationPermission(context)) {
-                                        triggerLocationDetection()
-                                    } else {
-                                        locationPermissionLauncher.launch(
-                                            arrayOf(
-                                                Manifest.permission.ACCESS_FINE_LOCATION,
-                                                Manifest.permission.ACCESS_COARSE_LOCATION
-                                            )
-                                        )
-                                    }
-                                },
-                                shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                modifier = Modifier.weight(1f).height(40.dp).testTag("patient_gps_detect_btn")
-                            ) {
-                                Icon(Icons.Filled.MyLocation, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(if (detected != null) "Refresh GPS" else "Auto Detect", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    showManualPinBox = !showManualPinBox
-                                    pinResolveError = null
-                                },
-                                shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                modifier = Modifier.weight(1f).height(40.dp).testTag("patient_manual_pin_toggle_btn")
-                            ) {
-                                Icon(Icons.Filled.EditLocationAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(if (showManualPinBox) "Hide PIN Box" else "Enter PIN / Area", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-
-                        AnimatedVisibility(visible = showManualPinBox) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.surface)
-                                    .padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = "Enter 6-digit PIN code or Area name (auto-saved):",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MediTealDark,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                OutlinedTextField(
-                                    value = pinOrAreaInput,
-                                    onValueChange = {
-                                        pinOrAreaInput = it
-                                        pinResolveError = null
-                                    },
-                                    label = { Text("PIN Code or Area") },
-                                    placeholder = { Text("e.g. 560038, 411001, Indiranagar") },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("patient_manual_pin_input")
-                                )
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    val quickAreas = listOf(
-                                        "560038" to "560038 • Indiranagar",
-                                        "560034" to "560034 • Koramangala",
-                                        "411001" to "411001 • Pune",
-                                        "400001" to "400001 • Mumbai"
-                                    )
-                                    items(quickAreas) { (code, label) ->
-                                        AssistChip(
-                                            onClick = {
-                                                pinOrAreaInput = code
-                                                savePinOrArea(code)
-                                            },
-                                            label = { Text(label, style = MaterialTheme.typography.labelSmall) }
-                                        )
-                                    }
-                                }
-                                if (pinResolveError != null) {
-                                    Text(
-                                        text = pinResolveError!!,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MediDanger,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                }
-                                Button(
-                                    onClick = { savePinOrArea(pinOrAreaInput) },
-                                    enabled = !isResolvingPin,
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(44.dp)
-                                        .testTag("patient_save_pin_area_btn")
-                                ) {
-                                    Icon(Icons.Filled.BookmarkAdded, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(if (isResolvingPin) "Saving Area..." else "Mark & Save Area", fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 2. BIGGER, HIGH-VISIBILITY UPFRONT PATIENT SEARCH BAR
+        // 2. HIGH-VISIBILITY UPFRONT PATIENT SEARCH BAR
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Surface(
-                    shape = RoundedCornerShape(22.dp),
+                    shape = RoundedCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.surface,
-                    shadowElevation = 6.dp,
-                    border = BorderStroke(2.dp, MediTeal),
+                    shadowElevation = 4.dp,
+                    border = BorderStroke(1.5.dp, MediTeal),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     OutlinedTextField(
@@ -538,11 +404,11 @@ fun PatientDashboardScreen(
                             smartSearchQuery = it
                             showSuggestions = true
                         },
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                         placeholder = {
                             Text(
-                                "Search Doctor, Clinic, Hospital...",
-                                style = MaterialTheme.typography.bodyLarge,
+                                "Search doctor, specialty, clinic...",
+                                style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -553,7 +419,7 @@ fun PatientDashboardScreen(
                                 Icons.Filled.Search,
                                 contentDescription = "Search doctors",
                                 tint = MediTeal,
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(24.dp)
                             )
                         },
                         trailingIcon = {
@@ -575,24 +441,26 @@ fun PatientDashboardScreen(
                                         showSuggestions = false
                                         onSearchDoctorsWithQuery(q)
                                     },
-                                    shape = RoundedCornerShape(14.dp),
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = MediTeal),
                                     modifier = Modifier
-                                        .height(42.dp)
+                                        .heightIn(min = 40.dp)
                                         .testTag("patient_smart_search_go_btn")
                                 ) {
                                     Text(
                                         "Search",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = Color.White,
-                                        fontWeight = FontWeight.Bold
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 }
                             }
                         },
                         singleLine = true,
-                        shape = RoundedCornerShape(22.dp),
+                        shape = RoundedCornerShape(18.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedContainerColor = Color.Transparent,
                             unfocusedContainerColor = Color.Transparent,
@@ -601,38 +469,9 @@ fun PatientDashboardScreen(
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 64.dp)
+                            .heightIn(min = 56.dp)
                             .testTag("patient_smart_search_input")
                     )
-                }
-
-                // Quick search category pills (bigger, clearer text)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val quickTags = listOf(
-                        "Cardiology" to Icons.Outlined.Favorite,
-                        "General Physician" to Icons.Outlined.MedicalServices,
-                        "Orthopedics" to Icons.Outlined.Domain,
-                        "Pediatrics" to Icons.Outlined.ChildCare,
-                        "HeartBeat Clinic" to Icons.Outlined.LocalHospital
-                    )
-                    items(quickTags) { (label, icon) ->
-                        AssistChip(
-                            onClick = {
-                                smartSearchQuery = label
-                                showSuggestions = true
-                            },
-                            leadingIcon = {
-                                Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = MediTeal)
-                            },
-                            label = {
-                                Text(
-                                    label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        )
-                    }
                 }
 
                 // Live Autocomplete Suggestions Dropdown Card
@@ -701,7 +540,82 @@ fun PatientDashboardScreen(
             }
         }
 
-        // 3. UPFRONT Live OPD & Queue Management Command Card (Hero Spotlight!)
+        // 2B. ALL DOCTOR CATEGORIES (Amazon Now / BookMyShow Icon Strip + Expandable All Categories Grid)
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Doctor Categories (${allDoctorCategories.size})",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    TextButton(
+                        onClick = { showAllCategoriesGrid = !showAllCategoriesGrid },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier.testTag("toggle_all_categories_btn")
+                    ) {
+                        Text(
+                            text = if (showAllCategoriesGrid) "Show Strip" else "See All (${allDoctorCategories.size}) ›",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MediTeal,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                if (showAllCategoriesGrid) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("all_doctor_categories_grid")
+                    ) {
+                        allDoctorCategories.chunked(4).forEach { rowCats ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                rowCats.forEach { (dept, icon, _) ->
+                                    DoctorCategoryIconTile(
+                                        label = shortCategoryLabel(dept),
+                                        icon = icon,
+                                        onClick = { onSearchDoctorsWithQuery(dept) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                repeat(4 - rowCats.size) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("all_doctor_categories_strip")
+                    ) {
+                        items(allDoctorCategories, key = { it.first }) { (dept, icon, _) ->
+                            DoctorCategoryIconTile(
+                                label = shortCategoryLabel(dept),
+                                icon = icon,
+                                onClick = { onSearchDoctorsWithQuery(dept) },
+                                modifier = Modifier.width(74.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. COMPACT, INTERACTIVE OPD TOKEN CARD (Reduced Size + Every Touch Gives Info + Clinic Map + Wait Period + Modify Timing)
         item {
             if (upcoming != null) {
                 val patientsAhead = (upcoming.myTokenNumberInt - upcoming.currentServingToken).coerceAtLeast(0)
@@ -710,6 +624,7 @@ fun PatientDashboardScreen(
                 val clinicOrHospital = matchedDoc?.clinicName?.takeIf { it.isNotBlank() }
                     ?: matchedDoc?.hospitalName
                     ?: "MediCare Multi-Speciality Hospital"
+                val clinicLocality = matchedDoc?.locality.orEmpty()
 
                 val tokenAlertMessage = PatientAlertDispatcher.buildTokenAlertMessage(
                     patientName = upcoming.patientName,
@@ -722,14 +637,14 @@ fun PatientDashboardScreen(
                 )
 
                 Card(
-                    shape = RoundedCornerShape(24.dp),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("upfront_opd_queue_card")
                 ) {
                     Column {
-                        // Top Gradient Live Queue Telemetry Banner
+                        // Compact Top Teal Header (Tapping anywhere gives live token & clinic info!)
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -738,84 +653,134 @@ fun PatientDashboardScreen(
                                         listOf(MediTealDeep, MediTealDark, MediTeal)
                                     )
                                 )
-                                .padding(18.dp)
+                                .clickable {
+                                    activeTokenTouchInfo = if (activeTokenTouchInfo == null) {
+                                        "${upcoming.tokenNumber} • ${upcoming.doctorName} • $clinicOrHospital • ${upcoming.date}, ${upcoming.timeSlot} • Est. wait ~${upcoming.estimatedWaitMins} min ($patientsAhead ahead) • ${upcoming.roomNumber}"
+                                    } else null
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp)
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                // Row 1: Live Badge + Waiting Period Pill + Refresh
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(999.dp),
-                                        color = Color.White.copy(alpha = 0.16f)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.weight(1f)
                                     ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                            verticalAlignment = Alignment.CenterVertically
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = Color.White.copy(alpha = 0.16f)
                                         ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(8.dp)
-                                                    .clip(CircleShape)
-                                                    .background(DocMintGlow.copy(alpha = liveDotAlpha))
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(7.dp)
+                                                        .clip(CircleShape)
+                                                        .background(DocMintGlow.copy(alpha = liveDotAlpha))
+                                                )
+                                                Spacer(modifier = Modifier.width(5.dp))
+                                                Text(
+                                                    "OPD TOKEN",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Color.White,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = DocMintGlow.copy(alpha = 0.22f)
+                                        ) {
                                             Text(
-                                                "LIVE OPD QUEUE TRACKER",
+                                                text = if (patientsAhead == 0) "Your Turn!" else "Wait ~${upcoming.estimatedWaitMins} min",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = Color.White,
-                                                fontWeight = FontWeight.Bold
+                                                color = DocMintGlow,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                maxLines = 1,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                             )
                                         }
                                     }
                                     IconButton(
-                                        onClick = { onRefreshOpdQueue(upcoming.id) },
+                                        onClick = {
+                                            onRefreshOpdQueue(upcoming.id)
+                                            activeTokenTouchInfo = "Queue synced • Now serving OPD-${upcoming.currentServingToken}, your token is ${upcoming.tokenNumber}."
+                                        },
                                         modifier = Modifier
-                                            .size(34.dp)
+                                            .size(32.dp)
                                             .testTag("dashboard_refresh_queue_btn")
                                     ) {
-                                        Icon(Icons.Default.Refresh, contentDescription = "Refresh Queue", tint = Color.White)
+                                        Icon(
+                                            Icons.Default.Refresh,
+                                            contentDescription = "Refresh Queue",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(19.dp)
+                                        )
                                     }
                                 }
 
+                                // Row 2: Compact Token # + Now Serving + Ahead count
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column {
-                                        Text(
-                                            "YOUR OPD TOKEN",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Color.White.copy(alpha = 0.8f)
-                                        )
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clickable {
+                                                activeTokenTouchInfo = "Your Token ${upcoming.tokenNumber} (${upcoming.date} • ${upcoming.timeSlot}) • ${upcoming.roomNumber}. Tap 'Token Info' for QR Pass."
+                                            }
+                                    ) {
                                         Text(
                                             text = upcoming.tokenNumber,
-                                            style = MaterialTheme.typography.displaySmall,
+                                            style = MaterialTheme.typography.headlineMedium,
                                             color = Color.White,
-                                            fontWeight = FontWeight.ExtraBold
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            text = if (patientsAhead == 0) "Proceed to ${upcoming.roomNumber}"
+                                            else "$patientsAhead ahead • ${upcoming.roomNumber}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White.copy(alpha = 0.88f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                     Surface(
+                                        onClick = {
+                                            activeTokenTouchInfo = "Currently serving OPD-${upcoming.currentServingToken} inside ${upcoming.roomNumber}. Average time ~4 mins per patient."
+                                        },
                                         color = Color.White.copy(alpha = 0.16f),
-                                        shape = RoundedCornerShape(16.dp)
+                                        shape = RoundedCornerShape(12.dp)
                                     ) {
                                         Column(
-                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                             horizontalAlignment = Alignment.End
                                         ) {
                                             Text(
                                                 "NOW SERVING",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = DocMintGlow,
-                                                fontWeight = FontWeight.Bold
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1
                                             )
                                             Text(
                                                 "OPD-${upcoming.currentServingToken}",
-                                                style = MaterialTheme.typography.headlineSmall,
+                                                style = MaterialTheme.typography.titleMedium,
                                                 color = Color.White,
-                                                fontWeight = FontWeight.Bold
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1
                                             )
                                         }
                                     }
@@ -825,40 +790,20 @@ fun PatientDashboardScreen(
                                     progress = { progress },
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(8.dp)
+                                        .height(6.dp)
                                         .clip(RoundedCornerShape(50)),
                                     color = DocMintGlow,
                                     trackColor = Color.White.copy(alpha = 0.22f)
                                 )
 
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = if (patientsAhead == 0) "It's your turn! Proceed to ${upcoming.roomNumber}"
-                                        else "$patientsAhead patient(s) ahead • ${upcoming.roomNumber}",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = Color.White,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        text = "~${upcoming.estimatedWaitMins} min",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = DocMintGlow,
-                                        fontWeight = FontWeight.ExtraBold
-                                    )
-                                }
-
-                                // Visual Inline Live Queue Lineup (Queue UI visible right by default!)
+                                // Compact Interactive Queue Lineup (Tapping ANY token pill shows its exact status & wait info!)
                                 val queueTokens = remember(upcoming.currentServingToken, upcoming.myTokenNumberInt) {
                                     val start = upcoming.currentServingToken
-                                    val end = maxOf(upcoming.myTokenNumberInt, start + 4).coerceAtMost(start + 5)
+                                    val end = maxOf(upcoming.myTokenNumberInt, start + 3).coerceAtMost(start + 4)
                                     (start..end).toList()
                                 }
                                 LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("default_live_queue_lineup")
@@ -866,23 +811,36 @@ fun PatientDashboardScreen(
                                     items(queueTokens) { tok ->
                                         val isNow = tok == upcoming.currentServingToken
                                         val isMine = tok == upcoming.myTokenNumberInt
+                                        val isSelectedChip = selectedInlineToken == tok
+                                        val diffFromNow = (tok - upcoming.currentServingToken).coerceAtLeast(0)
                                         Surface(
-                                            shape = RoundedCornerShape(12.dp),
+                                            onClick = {
+                                                selectedInlineToken = tok
+                                                activeTokenTouchInfo = when {
+                                                    isNow -> "Token #$tok (NOW): Currently consulting ${upcoming.doctorName} in ${upcoming.roomNumber}."
+                                                    isMine -> "Token #$tok (YOU): $diffFromNow ahead • Est. wait ~${upcoming.estimatedWaitMins} min • Slot ${upcoming.timeSlot}."
+                                                    else -> "Token #$tok (WAITING): Position #$diffFromNow in queue • Est. turn in ~${diffFromNow * 4} mins."
+                                                }
+                                            },
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = if (isSelectedChip) BorderStroke(1.5.dp, Color.White) else null,
                                             color = when {
                                                 isMine -> DocMintGlow
                                                 isNow -> Color.White
                                                 else -> Color.White.copy(alpha = 0.16f)
                                             }
                                         ) {
-                                            Column(
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                                horizontalAlignment = Alignment.CenterHorizontally
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                                             ) {
                                                 Text(
                                                     text = "#$tok",
-                                                    style = MaterialTheme.typography.titleSmall,
+                                                    style = MaterialTheme.typography.labelMedium,
                                                     fontWeight = FontWeight.ExtraBold,
-                                                    color = if (isMine || isNow) MediTealDeep else Color.White
+                                                    color = if (isMine || isNow) MediTealDeep else Color.White,
+                                                    maxLines = 1
                                                 )
                                                 Text(
                                                     text = when {
@@ -892,75 +850,193 @@ fun PatientDashboardScreen(
                                                     },
                                                     style = MaterialTheme.typography.labelSmall,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = when {
-                                                        isMine || isNow -> MediTealDark
-                                                        else -> Color.White.copy(alpha = 0.82f)
-                                                    }
+                                                    color = if (isMine || isNow) MediTealDark else Color.White.copy(alpha = 0.85f),
+                                                    maxLines = 1
                                                 )
                                             }
+                                        }
+                                    }
+                                }
+
+                                // Interactive Info Callout shown whenever user taps anywhere on the OPD token!
+                                AnimatedVisibility(visible = activeTokenTouchInfo != null) {
+                                    Surface(
+                                        color = Color.White.copy(alpha = 0.16f),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                Icons.Filled.Info,
+                                                contentDescription = null,
+                                                tint = DocMintGlow,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = activeTokenTouchInfo.orEmpty(),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color.White,
+                                                modifier = Modifier.weight(1f)
+                                            )
                                         }
                                     }
                                 }
                             }
                         }
 
-                        // Bottom White Card Body: Doctor / Clinic Info + Queue Actions + WhatsApp/SMS Alert Share
+                        // Compact White Body: Doctor + Clinic + Non-Clipped Action Buttons (Map, Modify, Queue, Token)
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(MaterialTheme.colorScheme.surface)
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onOpenOpdToken(upcoming.id) }
+                            ) {
                                 DoctorAvatar(
                                     isFemale = upcoming.doctorIsFemale,
                                     contentDescription = upcoming.doctorName,
-                                    size = 50.dp
+                                    size = 42.dp
                                 )
-                                Spacer(modifier = Modifier.width(12.dp))
+                                Spacer(modifier = Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = "${upcoming.doctorName} • ${upcoming.doctorSpecialization}",
-                                        style = MaterialTheme.typography.titleMedium,
+                                        style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = "$clinicOrHospital • ${upcoming.date}, ${upcoming.timeSlot}",
-                                        style = MaterialTheme.typography.bodyMedium,
+                                        style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
+                                Icon(
+                                    imageVector = Icons.Filled.ChevronRight,
+                                    contentDescription = "Open Token Details",
+                                    tint = MediTeal
+                                )
                             }
 
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            // Row 1: Live Queue & Token Pass (Zero Clipping — heightIn + tight padding + single-line ellipsis)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 Button(
                                     onClick = { onOpenOpdQueue(upcoming.id) },
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(52.dp)
+                                        .heightIn(min = 46.dp)
                                         .testTag("upfront_live_queue_button")
                                 ) {
-                                    Icon(Icons.Filled.Groups, contentDescription = null, modifier = Modifier.size(20.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Live Queue", fontWeight = FontWeight.Bold)
+                                    Icon(Icons.Filled.Groups, contentDescription = null, modifier = Modifier.size(17.dp))
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = "Live Queue",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                                 OutlinedButton(
                                     onClick = { onOpenOpdToken(upcoming.id) },
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(52.dp)
+                                        .heightIn(min = 46.dp)
                                         .testTag("upfront_token_pass_button")
                                 ) {
-                                    Icon(Icons.Outlined.ConfirmationNumber, contentDescription = null, modifier = Modifier.size(20.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Token Pass", fontWeight = FontWeight.SemiBold)
+                                    Icon(Icons.Outlined.ConfirmationNumber, contentDescription = null, modifier = Modifier.size(17.dp))
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = "Token Pass",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            // Row 2: Clinic Map Directions & Modify Timing (Adjusts Queue On the Fly!)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                FilledTonalButton(
+                                    onClick = {
+                                        openClinicDirectionsInMaps(
+                                            context = context,
+                                            clinicName = clinicOrHospital,
+                                            locality = clinicLocality,
+                                            latitude = matchedDoc?.latitude ?: 0.0,
+                                            longitude = matchedDoc?.longitude ?: 0.0,
+                                            onFeedback = onActionFeedback
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = MediTealSoft,
+                                        contentColor = MediTealDeep
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 46.dp)
+                                        .testTag("dashboard_token_map_btn")
+                                ) {
+                                    Icon(Icons.Filled.Directions, contentDescription = null, modifier = Modifier.size(17.dp))
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = "Clinic Map",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = { showModifyTimingSheet = true },
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, MediTeal.copy(alpha = 0.5f)),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 46.dp)
+                                        .testTag("dashboard_modify_timing_btn")
+                                ) {
+                                    Icon(Icons.Filled.Schedule, contentDescription = null, tint = MediTeal, modifier = Modifier.size(17.dp))
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = "Modify Time",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MediTealDark,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
 
@@ -969,8 +1045,8 @@ fun PatientDashboardScreen(
                                 featureConfig = featureConfig,
                                 recipientPhone = uiState.patientProfile.mobile,
                                 messageText = tokenAlertMessage,
-                                whatsAppLabel = "WhatsApp Token",
-                                smsLabel = "SMS Reminder",
+                                whatsAppLabel = "WhatsApp",
+                                smsLabel = "SMS Alert",
                                 tagPrefix = "dashboard_opd",
                                 onFeedback = onActionFeedback
                             )
@@ -981,13 +1057,14 @@ fun PatientDashboardScreen(
                 MediCareCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("upfront_opd_queue_card")
+                        .testTag("upfront_opd_queue_card"),
+                    contentPadding = PaddingValues(14.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             modifier = Modifier
-                                .size(48.dp)
-                                .clip(RoundedCornerShape(14.dp))
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(12.dp))
                                 .background(MediTealSoft),
                             contentAlignment = Alignment.Center
                         ) {
@@ -995,19 +1072,19 @@ fun PatientDashboardScreen(
                         }
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Instant OPD Token & Live Queue", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text("Book any doctor or clinic above to get a live queue token right here.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Instant OPD Token & Live Queue", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text("Book any doctor (slots till 10 PM) to track your live token & clinic map here.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
                     Button(
                         onClick = onBookDoctor,
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     ) {
                         Icon(Icons.Filled.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Book OPD Appointment Now", fontWeight = FontWeight.Bold)
+                        Text("Book OPD Appointment", fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                 }
             }
@@ -1493,6 +1570,232 @@ fun PatientDashboardScreen(
             Spacer(modifier = Modifier.height(20.dp))
         }
     }
+
+    if (showLocationSheet) {
+        val detected = uiState.detectedLocation
+        ModalBottomSheet(
+            onDismissRequest = { showLocationSheet = false },
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 18.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Select Clinic Area / PIN",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = detected?.formattedAddress ?: "Auto-detect GPS or save your 6-digit PIN",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    IconButton(onClick = { showLocationSheet = false }) {
+                        Icon(Icons.Default.Close, contentDescription = "Close location sheet")
+                    }
+                }
+
+                Button(
+                    onClick = {
+                        if (LocationAddressHelper.hasLocationPermission(context)) {
+                            triggerLocationDetection()
+                        } else {
+                            locationPermissionLauncher.launch(
+                                arrayOf(
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION
+                                )
+                            )
+                        }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 50.dp)
+                        .testTag("patient_gps_detect_btn")
+                ) {
+                    Icon(Icons.Filled.MyLocation, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (uiState.isDetectingLocation) "Detecting Current GPS..." else "Auto-Detect Current GPS",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+
+                HorizontalDivider()
+
+                Text(
+                    text = "Or Enter 6-Digit PIN Code / Area Name",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MediTealDark,
+                    fontWeight = FontWeight.Bold
+                )
+                OutlinedTextField(
+                    value = pinOrAreaInput,
+                    onValueChange = {
+                        pinOrAreaInput = it
+                        pinResolveError = null
+                    },
+                    label = { Text("PIN Code or Locality") },
+                    placeholder = { Text("e.g. 411027, 411001, 560038, Pimpri") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("patient_manual_pin_input")
+                )
+
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val quickAreas = listOf(
+                        "411027" to "411027 • Pimpri-Chinchwad",
+                        "411001" to "411001 • Pune",
+                        "560038" to "560038 • Indiranagar",
+                        "560034" to "560034 • Koramangala",
+                        "400001" to "400001 • Mumbai"
+                    )
+                    items(quickAreas) { (code, label) ->
+                        AssistChip(
+                            onClick = {
+                                pinOrAreaInput = code
+                                savePinOrArea(code)
+                            },
+                            label = { Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1) }
+                        )
+                    }
+                }
+
+                if (pinResolveError != null) {
+                    Text(
+                        text = pinResolveError!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MediDanger,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = { savePinOrArea(pinOrAreaInput) },
+                    enabled = !isResolvingPin && pinOrAreaInput.isNotBlank(),
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 50.dp)
+                        .testTag("patient_save_pin_area_btn")
+                ) {
+                    Icon(Icons.Filled.BookmarkAdded, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (isResolvingPin) "Saving Area..." else "Mark & Save Area",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+
+    if (showModifyTimingSheet && upcoming != null) {
+        val matchedDoc = uiState.doctors.find { it.id == upcoming.doctorId }
+        ModifyTimingBottomSheet(
+            appointment = upcoming,
+            doctor = matchedDoc,
+            onDismiss = { showModifyTimingSheet = false },
+            onConfirm = { newDate, newSlot ->
+                showModifyTimingSheet = false
+                onModifyAppointmentTiming(upcoming.id, newDate, newSlot)
+            }
+        )
+    }
+}
+
+@Composable
+private fun DoctorCategoryIconTile(
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+        modifier = modifier.testTag("doctor_category_tile_${label.lowercase().replace(" ", "_")}")
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(MediTealSoft),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = MediTealDark,
+                    modifier = Modifier.size(21.dp)
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+private fun categoryIconForDepartment(department: String): ImageVector = when (department.lowercase()) {
+    "cardiology" -> Icons.Filled.Favorite
+    "general medicine" -> Icons.Filled.MedicalServices
+    "orthopedics" -> Icons.Filled.AccessibilityNew
+    "pediatrics" -> Icons.Filled.ChildCare
+    "dermatology" -> Icons.Filled.FaceRetouchingNatural
+    "neurology" -> Icons.Filled.Psychology
+    "gynecology" -> Icons.Filled.PregnantWoman
+    "ent" -> Icons.Filled.Hearing
+    "dentistry" -> Icons.Filled.CleanHands
+    "ophthalmology" -> Icons.Filled.Visibility
+    "psychiatry" -> Icons.Filled.SelfImprovement
+    "pulmonology" -> Icons.Filled.Air
+    else -> Icons.Filled.LocalHospital
+}
+
+private fun shortCategoryLabel(department: String): String = when (department) {
+    "General Medicine" -> "Physician"
+    "Ophthalmology" -> "Eye Care"
+    "Pulmonology" -> "Chest/Lungs"
+    "Dermatology" -> "Skin Care"
+    "Orthopedics" -> "Ortho"
+    "Gynecology" -> "Gynec"
+    else -> department
 }
 
 @Composable

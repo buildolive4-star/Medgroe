@@ -1141,6 +1141,23 @@ class HmsSuiteViewModel(
         showToast("Updated availability for $day")
     }
 
+    fun updateDoctorScheduleTiming(day: String, newOpdWindow: String, totalSlots: Int) {
+        _uiState.update { state ->
+            state.copy(
+                doctorSchedule = state.doctorSchedule.map {
+                    if (it.day == day) {
+                        it.copy(
+                            shiftOrOpdTime = newOpdWindow,
+                            totalSlots = totalSlots,
+                            isAvailable = true
+                        )
+                    } else it
+                }
+            )
+        }
+        showToast("$day OPD hours updated to $newOpdWindow ($totalSlots slots)")
+    }
+
     fun submitLeaveRequest(staffName: String, role: String, type: String, start: String, end: String, reason: String) {
         val req = LeaveRequestItem("LV-${Random.nextInt(500, 999)}", staffName, role, type, start, end, reason, "Pending")
         _uiState.update { it.copy(leaveRequests = listOf(req) + it.leaveRequests) }

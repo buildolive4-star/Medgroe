@@ -36,9 +36,40 @@ object DemoSeedData {
         return if (sPeriod == ePeriod) "$startStr - $endStr $ePeriod" else "$startStr $sPeriod - $endStr $ePeriod"
     }
 
+    fun slotStartMinutes(slot: String): Int {
+        return try {
+            val cleaned = slot.trim().uppercase()
+            val startPart = cleaned.substringBefore("-").trim()
+            val overallPeriod = when {
+                startPart.endsWith("AM") -> "AM"
+                startPart.endsWith("PM") -> "PM"
+                cleaned.endsWith("AM") -> "AM"
+                else -> "PM"
+            }
+            val timeDigits = startPart.replace("AM", "").replace("PM", "").trim()
+            val parts = timeDigits.split(":")
+            var h = parts.getOrNull(0)?.toIntOrNull() ?: 9
+            val m = parts.getOrNull(1)?.toIntOrNull() ?: 0
+            if (overallPeriod == "PM" && h < 12) h += 12
+            if (overallPeriod == "AM" && h == 12) h = 0
+            h * 60 + m
+        } catch (_: Exception) {
+            9 * 60
+        }
+    }
+
+    fun slotSessionOf(slot: String): String {
+        val startMin = slotStartMinutes(slot)
+        return when {
+            startMin < 12 * 60 -> "Morning"
+            startMin < 17 * 60 -> "Afternoon"
+            else -> "Evening"
+        }
+    }
+
     val defaultFifteenMinSlots: List<String> = generateFifteenMinSlots(
-        (9 * 60) to (12 * 60),
-        (14 * 60) to (17 * 60)
+        (9 * 60) to (13 * 60),
+        (14 * 60) to (22 * 60)
     )
 
     val defaultPatient = PatientProfile(
@@ -73,14 +104,14 @@ object DemoSeedData {
             consultationFeeInr = 900,
             clinicName = "HeartBeat Cardiac Clinic • Indiranagar",
             hospitalName = "MediCare Multi-Speciality Hospital",
-            availableTime = "09:00 AM – 04:00 PM",
+            availableTime = "09:00 AM – 09:00 PM",
             availableToday = true,
             isFemale = false,
             rating = 4.9f,
             reviewCount = 248,
             about = "Senior Interventional Cardiologist with 16+ years of expertise in preventive cardiology, echocardiography, heart failure management, and hypertension care.",
             services = listOf("ECG & 2D Echo Review", "Preventive Cardiac Screening", "Hypertension Care", "Angiography Consultation", "Post-Cardiac Follow-up"),
-            timeSlots = generateFifteenMinSlots((9 * 60) to (12 * 60), (14 * 60) to (16 * 60)),
+            timeSlots = generateFifteenMinSlots((9 * 60) to (13 * 60), (15 * 60) to (21 * 60)),
             reviews = listOf(
                 DoctorReview("r1", "Rajesh Kulkarni", 5.0f, "18 Nov 2026", "Very calm and explains every ECG parameter clearly. Never rushes the consultation."),
                 DoctorReview("r2", "Sunita Menon", 4.8f, "05 Nov 2026", "Helped stabilize my father's blood pressure with minimal medication.")
@@ -100,14 +131,14 @@ object DemoSeedData {
             consultationFeeInr = 600,
             clinicName = "Deshmukh Family & Diabetes Clinic • Koramangala",
             hospitalName = "MediCare Multi-Speciality Hospital",
-            availableTime = "09:00 AM – 06:00 PM",
+            availableTime = "09:00 AM – 10:00 PM",
             availableToday = true,
             isFemale = true,
             rating = 4.8f,
             reviewCount = 312,
             about = "Consultant Internal Medicine specialist focusing on diabetes management, viral infections, thyroid disorders, and preventive annual health checkups.",
             services = listOf("General OPD Consultation", "Diabetes & Thyroid Care", "Fever & Infection Clinic", "Annual Health Check Review"),
-            timeSlots = generateFifteenMinSlots((9 * 60) to (13 * 60), (16 * 60) to (18 * 60)),
+            timeSlots = generateFifteenMinSlots((9 * 60) to (13 * 60), (16 * 60) to (22 * 60)),
             reviews = listOf(
                 DoctorReview("r3", "Karan Patel", 5.0f, "21 Nov 2026", "Accurate diagnosis and very empathetic approach. Highly recommended."),
                 DoctorReview("r4", "Neha Joshi", 4.7f, "10 Nov 2026", "Follow-up plan for my thyroid was super clear and easy to follow.")
@@ -127,14 +158,14 @@ object DemoSeedData {
             consultationFeeInr = 1000,
             clinicName = "Malhotra Joint & Spine Clinic • HSR Layout",
             hospitalName = "Apex Ortho & Spine Hospital",
-            availableTime = "10:00 AM – 03:00 PM",
+            availableTime = "10:00 AM – 09:00 PM",
             availableToday = true,
             isFemale = false,
             rating = 4.9f,
             reviewCount = 195,
             about = "Renowned joint replacement and sports injury specialist known for minimally invasive arthroscopy and rapid physiotherapy rehabilitation.",
             services = listOf("Sports Injury Evaluation", "Knee & Hip Joint Care", "Spine & Back Pain Clinic", "Fracture Management"),
-            timeSlots = generateFifteenMinSlots((10 * 60) to (13 * 60), (14 * 60) to (15 * 60)),
+            timeSlots = generateFifteenMinSlots((10 * 60) to (13 * 60), (16 * 60) to (21 * 60)),
             reviews = listOf(
                 DoctorReview("r5", "Amitabh Sen", 5.0f, "14 Nov 2026", "My knee pain improved tremendously with his conservative rehab plan.")
             ),
@@ -153,14 +184,14 @@ object DemoSeedData {
             consultationFeeInr = 650,
             clinicName = "LittleSteps Child Care Clinic • Whitefield",
             hospitalName = "Rainbow Children & MediCare Wing",
-            availableTime = "10:30 AM – 06:30 PM",
+            availableTime = "10:00 AM – 10:00 PM",
             availableToday = true,
             isFemale = true,
             rating = 4.9f,
             reviewCount = 276,
             about = "Compassionate pediatrician specializing in child immunization, newborn nutrition, pediatric respiratory care, and growth monitoring.",
             services = listOf("Child Vaccination", "Newborn Wellness Check", "Pediatric Allergy Care", "Growth & Nutrition Counseling"),
-            timeSlots = generateFifteenMinSlots((10 * 60 + 30) to (12 * 60 + 30), (16 * 60 + 30) to (18 * 60 + 30)),
+            timeSlots = generateFifteenMinSlots((10 * 60) to (13 * 60), (16 * 60) to (22 * 60)),
             reviews = listOf(
                 DoctorReview("r6", "Deepika Rao", 5.0f, "19 Nov 2026", "My son is never scared visiting Dr. Ananya. Extremely gentle and thorough.")
             ),
@@ -179,14 +210,14 @@ object DemoSeedData {
             consultationFeeInr = 800,
             clinicName = "Radiant Clinical Skin & Hair Clinic • Jayanagar",
             hospitalName = "MediCare Multi-Speciality Hospital",
-            availableTime = "11:00 AM – 05:00 PM",
-            availableToday = false,
+            availableTime = "10:30 AM – 09:30 PM",
+            availableToday = true,
             isFemale = true,
             rating = 4.7f,
             reviewCount = 164,
             about = "Clinical dermatologist treating eczema, acne, hair fall disorders, and skin allergies with evidence-based medical protocols.",
             services = listOf("Clinical Skin Allergy Care", "Acne & Scar Treatment", "Hair & Scalp Clinic", "Pediatric Dermatology"),
-            timeSlots = generateFifteenMinSlots((11 * 60) to (13 * 60), (14 * 60) to (17 * 60)),
+            timeSlots = generateFifteenMinSlots((10 * 60 + 30) to (13 * 60 + 30), (16 * 60 + 30) to (21 * 60 + 30)),
             reviews = listOf(
                 DoctorReview("r7", "Pooja Bansal", 4.8f, "02 Nov 2026", "Honest advice without unnecessary cosmetic prescriptions.")
             ),
@@ -205,20 +236,176 @@ object DemoSeedData {
             consultationFeeInr = 1200,
             clinicName = "NeuroCare Migraine & Spine Clinic • MG Road",
             hospitalName = "NeuroPlus Specialty Hospital",
-            availableTime = "09:30 AM – 02:30 PM",
-            availableToday = false,
+            availableTime = "09:30 AM – 09:00 PM",
+            availableToday = true,
             isFemale = false,
             rating = 4.8f,
             reviewCount = 142,
             about = "Consultant Neurologist experienced in migraine clinics, stroke rehabilitation, nerve conduction diagnostics, and sleep neurology.",
             services = listOf("Migraine & Headache Clinic", "EEG & Nerve Study Review", "Vertigo Evaluation", "Stroke Follow-up"),
-            timeSlots = generateFifteenMinSlots((9 * 60 + 30) to (12 * 60 + 30), (13 * 60) to (14 * 60 + 30)),
+            timeSlots = generateFifteenMinSlots((9 * 60 + 30) to (13 * 60), (16 * 60) to (21 * 60)),
             reviews = listOf(
                 DoctorReview("r8", "Vivek Chawla", 4.9f, "08 Nov 2026", "Finally found lasting relief from chronic migraines under his care.")
             ),
             locality = "MG Road",
             latitude = 12.9756,
             longitude = 77.6066,
+            liveQueueCount = 3
+        ),
+        Doctor(
+            id = "doc_7",
+            name = "Dr. Kavita Deshpande",
+            specialization = "Gynecologist & Obstetrician",
+            department = "Gynecology",
+            qualification = "MBBS, MS (OBG), DNB",
+            experienceYears = 14,
+            consultationFeeInr = 750,
+            clinicName = "MatruCare Women's Clinic • Pimpri-Chinchwad",
+            hospitalName = "MediCare Multi-Speciality Hospital",
+            availableTime = "09:30 AM – 10:00 PM",
+            availableToday = true,
+            isFemale = true,
+            rating = 4.9f,
+            reviewCount = 228,
+            about = "Senior Gynecologist specializing in maternity care, PCOS/hormonal management, preventive women's health, and high-risk obstetrics.",
+            services = listOf("Antenatal & Maternity Care", "PCOS & Hormonal Clinic", "Preventive Screening", "Postnatal Consultation"),
+            timeSlots = generateFifteenMinSlots((9 * 60 + 30) to (13 * 60), (17 * 60) to (22 * 60)),
+            reviews = listOf(
+                DoctorReview("r9", "Snehal Patil", 5.0f, "20 Nov 2026", "Very supportive doctor and flexible evening OPD hours.")
+            ),
+            locality = "Pimpri-Chinchwad",
+            latitude = 18.6298,
+            longitude = 73.7997,
+            liveQueueCount = 3
+        ),
+        Doctor(
+            id = "doc_8",
+            name = "Dr. Manish Kulkarni",
+            specialization = "ENT Specialist",
+            department = "ENT",
+            qualification = "MBBS, MS (ENT & Head-Neck)",
+            experienceYears = 11,
+            consultationFeeInr = 650,
+            clinicName = "ClearTone ENT & Sinus Clinic • Pune",
+            hospitalName = "MediCare Multi-Speciality Hospital",
+            availableTime = "10:00 AM – 10:00 PM",
+            availableToday = true,
+            isFemale = false,
+            rating = 4.8f,
+            reviewCount = 179,
+            about = "Specialist in sinusitis, vertigo, ear endoscopy, pediatric tonsils, allergy immunotherapy, and voice disorders.",
+            services = listOf("Sinus & Allergy Clinic", "Ear & Hearing Evaluation", "Vertigo & Balance Care", "Throat Endoscopy"),
+            timeSlots = generateFifteenMinSlots((10 * 60) to (13 * 60), (17 * 60) to (22 * 60)),
+            reviews = listOf(
+                DoctorReview("r10", "Prasad Joshi", 4.8f, "17 Nov 2026", "Quick diagnosis and effective sinus treatment.")
+            ),
+            locality = "Pune",
+            latitude = 18.5204,
+            longitude = 73.8567,
+            liveQueueCount = 2
+        ),
+        Doctor(
+            id = "doc_9",
+            name = "Dr. Sneha Joshi",
+            specialization = "Dental Surgeon",
+            department = "Dentistry",
+            qualification = "BDS, MDS (Endodontics)",
+            experienceYears = 9,
+            consultationFeeInr = 500,
+            clinicName = "BrightSmile Dental Care • Indiranagar",
+            hospitalName = "MediCare Dental Wing",
+            availableTime = "09:30 AM – 10:00 PM",
+            availableToday = true,
+            isFemale = true,
+            rating = 4.9f,
+            reviewCount = 214,
+            about = "Painless root canal, dental implants, cosmetic smile design, and pediatric preventive dentistry.",
+            services = listOf("Root Canal & Crown", "Scaling & Polishing", "Dental Implants", "Wisdom Tooth Care"),
+            timeSlots = generateFifteenMinSlots((9 * 60 + 30) to (13 * 60 + 30), (16 * 60) to (22 * 60)),
+            reviews = listOf(
+                DoctorReview("r11", "Ritu Sharma", 5.0f, "22 Nov 2026", "Completely painless root canal with evening slot convenience.")
+            ),
+            locality = "Indiranagar",
+            latitude = 12.9719,
+            longitude = 77.6412,
+            liveQueueCount = 2
+        ),
+        Doctor(
+            id = "doc_10",
+            name = "Dr. Arvind Menon",
+            specialization = "Eye Specialist",
+            department = "Ophthalmology",
+            qualification = "MBBS, MS (Ophthalmology)",
+            experienceYears = 17,
+            consultationFeeInr = 700,
+            clinicName = "VisionPlus Eye & Laser Clinic • Koramangala",
+            hospitalName = "MediCare Eye Institute",
+            availableTime = "09:00 AM – 09:30 PM",
+            availableToday = true,
+            isFemale = false,
+            rating = 4.8f,
+            reviewCount = 188,
+            about = "Cataract micro-surgery, LASIK evaluation, diabetic retina screening, and computer vision strain clinic.",
+            services = listOf("Comprehensive Eye Check", "Retina & Glaucoma Care", "Cataract Consultation", "Pediatric Vision Check"),
+            timeSlots = generateFifteenMinSlots((9 * 60) to (13 * 60), (16 * 60) to (21 * 60 + 30)),
+            reviews = listOf(
+                DoctorReview("r12", "Suresh Iyer", 4.9f, "15 Nov 2026", "Very thorough retina check and clear explanation.")
+            ),
+            locality = "Koramangala",
+            latitude = 12.9345,
+            longitude = 77.6266,
+            liveQueueCount = 4
+        ),
+        Doctor(
+            id = "doc_11",
+            name = "Dr. Meera Banerjee",
+            specialization = "Psychiatrist",
+            department = "Psychiatry",
+            qualification = "MBBS, MD (Psychiatry)",
+            experienceYears = 13,
+            consultationFeeInr = 950,
+            clinicName = "MindWell Wellness Clinic • MG Road",
+            hospitalName = "MediCare Behavioral Health Wing",
+            availableTime = "10:00 AM – 09:30 PM",
+            availableToday = true,
+            isFemale = true,
+            rating = 4.9f,
+            reviewCount = 156,
+            about = "Empathetic psychiatrist treating stress, anxiety, sleep disorders, adolescent counseling, and mood management.",
+            services = listOf("Anxiety & Stress Care", "Sleep Disorder Clinic", "Counseling & CBT", "Wellness Follow-up"),
+            timeSlots = generateFifteenMinSlots((10 * 60) to (13 * 60), (16 * 60 + 30) to (21 * 60 + 30)),
+            reviews = listOf(
+                DoctorReview("r13", "Ankit Verma", 5.0f, "11 Nov 2026", "Safe, non-judgmental space and very practical guidance.")
+            ),
+            locality = "MG Road",
+            latitude = 12.9762,
+            longitude = 77.6033,
+            liveQueueCount = 1
+        ),
+        Doctor(
+            id = "doc_12",
+            name = "Dr. Sameer Shaikh",
+            specialization = "Pulmonologist",
+            department = "Pulmonology",
+            qualification = "MBBS, MD (Pulmonary Medicine)",
+            experienceYears = 12,
+            consultationFeeInr = 850,
+            clinicName = "BreatheEasy Chest & Asthma Clinic • Pimpri-Chinchwad",
+            hospitalName = "MediCare Multi-Speciality Hospital",
+            availableTime = "09:00 AM – 10:00 PM",
+            availableToday = true,
+            isFemale = false,
+            rating = 4.8f,
+            reviewCount = 167,
+            about = "Chest & respiratory specialist for asthma, chronic cough, allergy testing, COPD management, and sleep apnea.",
+            services = listOf("Asthma & Allergy Care", "Pulmonary Function Test", "Chronic Cough Clinic", "Sleep Apnea Care"),
+            timeSlots = generateFifteenMinSlots((9 * 60) to (13 * 60), (17 * 60) to (22 * 60)),
+            reviews = listOf(
+                DoctorReview("r14", "Deepak Varpe", 4.9f, "25 Nov 2026", "Evening OPD till 10 PM made it very easy after office hours.")
+            ),
+            locality = "Pimpri-Chinchwad",
+            latitude = 18.6279,
+            longitude = 73.8009,
             liveQueueCount = 3
         )
     )

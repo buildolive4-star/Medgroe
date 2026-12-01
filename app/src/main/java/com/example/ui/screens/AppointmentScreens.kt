@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -19,8 +20,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.*
 import com.example.data.firebase.HospitalFeatureConfig
@@ -74,8 +77,9 @@ fun AppointmentBookingScreen(
 
     val filteredSlots = remember(allSlots, sessionFilter) {
         when (sessionFilter) {
-            "Morning" -> allSlots.filter { it.endsWith("AM") }
-            "Afternoon" -> allSlots.filter { it.endsWith("PM") }
+            "Morning" -> allSlots.filter { DemoSeedData.slotSessionOf(it) == "Morning" }
+            "Afternoon" -> allSlots.filter { DemoSeedData.slotSessionOf(it) == "Afternoon" }
+            "Evening" -> allSlots.filter { DemoSeedData.slotSessionOf(it) == "Evening" }
             else -> allSlots
         }.ifEmpty { allSlots }
     }
@@ -387,19 +391,25 @@ fun AppointmentBookingScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "15-minute intervals • ${filteredSlots.size} slots",
+                            text = "15-min intervals (till 10:00 PM) • ${filteredSlots.size} slots",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
                 Spacer(modifier = Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("All", "Morning", "Afternoon").forEach { session ->
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val sessions = listOf(
+                        "All" to "All",
+                        "Morning" to "Morning",
+                        "Afternoon" to "Afternoon",
+                        "Evening" to "Evening (5–10 PM)"
+                    )
+                    items(sessions) { (key, label) ->
                         FilterChip(
-                            selected = sessionFilter == session,
-                            onClick = { sessionFilter = session },
-                            label = { Text(session, style = MaterialTheme.typography.labelLarge) },
+                            selected = sessionFilter == key,
+                            onClick = { sessionFilter = key },
+                            label = { Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MediTealSoft,
                                 selectedLabelColor = MediTealDark
@@ -719,8 +729,10 @@ fun MyAppointmentsScreen(
     }
 
     rescheduleTarget?.let { apt ->
-        RescheduleAppointmentDialog(
+        val matchedDoc = uiState.doctors.find { it.id == apt.doctorId }
+        ModifyTimingBottomSheet(
             appointment = apt,
+            doctor = matchedDoc,
             onDismiss = { rescheduleTarget = null },
             onConfirm = { newDate, newSlot ->
                 onReschedule(apt.id, newDate, newSlot)
@@ -730,44 +742,7 @@ fun MyAppointmentsScreen(
     }
 }
 
-@Composable
-private fun RescheduleAppointmentDialog(
-    appointment: Appointment,
-    onDismiss: () -> Unit,
-    onConfirm: (String, String) -> Unit
-) {
-    val dates = listOf("28 Nov 2026", "29 Nov 2026", "30 Nov 2026", "01 Dec 2026", "02 Dec 2026")
-    val slots = DemoSeedData.defaultFifteenMinSlots
-    var chosenDate by remember { mutableStateOf(dates.first()) }
-    var chosenSlot by remember { mutableStateOf(slots.first()) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Reschedule ${appointment.tokenNumber}") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Select a new date:", style = MaterialTheme.typography.labelLarge)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(dates) { d ->
-                        FilterChip(selected = chosenDate == d, onClick = { chosenDate = d }, label = { Text(d) })
-                    }
-                }
-                Text("Select a 15-min time slot:", style = MaterialTheme.typography.labelLarge)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(slots) { s ->
-                        FilterChip(selected = chosenSlot == s, onClick = { chosenSlot = s }, label = { Text(s) })
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(onClick = { onConfirm(chosenDate, chosenSlot) }) { Text("Confirm Reschedule") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Close") }
-        }
-    )
-}
 
 // Screen 11: Appointment Details
 @Composable
@@ -858,19 +833,30 @@ fun AppointmentDetailsScreen(
     }
 }
 
-// Screen 12: Digital OPD Token
+// Screen 12: Digital OPD Token (Compact + Every Touch Gives Info + Clinic Map + Waiting Period + Modify Timing)
 @Composable
 fun OpdTokenScreen(
     appointment: Appointment,
     patientId: String,
+    doctor: Doctor? = null,
     patientPhone: String = "",
     featureConfig: HospitalFeatureConfig = HospitalFeatureConfig(),
     onBack: () -> Unit,
     onViewQueueStatus: () -> Unit,
+    onModifyTiming: (String, String) -> Unit = { _, _ -> },
     onActionFeedback: (String) -> Unit
 ) {
+    val context = LocalContext.current
+    val patientsAhead = (appointment.myTokenNumberInt - appointment.currentServingToken).coerceAtLeast(0)
+    val clinicName = doctor?.clinicName?.ifBlank { doctor.hospitalName } ?: appointment.roomNumber
+    val locality = doctor?.locality.orEmpty()
+    var showModifySheet by remember { mutableStateOf(false) }
+    var touchInfoBanner by remember(appointment.tokenNumber, appointment.timeSlot) {
+        mutableStateOf<String?>(null)
+    }
+
     Scaffold(
-        topBar = { MediCareTopBar(title = "Digital OPD Token", onBack = onBack) }
+        topBar = { MediCareTopBar(title = "OPD Token Pass", subtitle = appointment.doctorName, onBack = onBack) }
     ) { padding ->
         Column(
             modifier = Modifier
@@ -880,83 +866,190 @@ fun OpdTokenScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Compact Interactive Token Card (Every touch gives live info)
             Card(
-                shape = RoundedCornerShape(24.dp),
-                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+                shape = RoundedCornerShape(20.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier.fillMaxWidth().widthIn(max = 460.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 460.dp)
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(MediTeal)
-                            .padding(vertical = 22.dp, horizontal = 20.dp),
+                            .clickable {
+                                touchInfoBanner = "Token ${appointment.tokenNumber}: Now serving OPD-${appointment.currentServingToken} ($patientsAhead ahead). Estimated waiting period ~${appointment.estimatedWaitMins} mins at ${appointment.roomNumber}."
+                            }
+                            .padding(vertical = 14.dp, horizontal = 16.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("MEDICARE HOSPITAL • OPD PASS", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.85f))
-                            Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = appointment.tokenNumber,
-                                style = MaterialTheme.typography.displaySmall,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold
+                                text = "MEDICARE OPD PASS • TAP FOR INFO",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.85f)
                             )
                             Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = appointment.tokenNumber,
+                                style = MaterialTheme.typography.headlineLarge,
+                                color = Color.White,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
                             StatusPill(
-                                text = "Est. Waiting Time: ${appointment.estimatedWaitMins} mins",
+                                text = if (patientsAhead == 0) "Your Turn Now • ${appointment.roomNumber}"
+                                else "Wait ~${appointment.estimatedWaitMins} mins • $patientsAhead ahead • Serving OPD-${appointment.currentServingToken}",
                                 containerColor = Color.White.copy(alpha = 0.2f),
                                 contentColor = Color.White
                             )
                         }
                     }
 
+                    if (touchInfoBanner != null) {
+                        Surface(
+                            color = MediTealSoft,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Filled.Info, contentDescription = null, tint = MediTealDark, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = touchInfoBanner!!,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MediTealDeep,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+
                     Column(
-                        modifier = Modifier.padding(20.dp),
+                        modifier = Modifier.padding(16.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        DeterministicQrCode(seedText = "${appointment.id}_${appointment.tokenNumber}")
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Box(
+                            modifier = Modifier.clickable {
+                                touchInfoBanner = "Show this QR at reception kiosk (${appointment.roomNumber}) for instant check-in. Booking ID: ${appointment.id}."
+                            }
+                        ) {
+                            DeterministicQrCode(seedText = "${appointment.id}_${appointment.tokenNumber}", sizeDp = 140.dp)
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            "Scan at OPD Reception Kiosk",
+                            "Tap QR or details for check-in info",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp))
-                        KeyValueRow("Patient Name", appointment.patientName, boldValue = true)
-                        KeyValueRow("Patient ID", patientId)
-                        KeyValueRow("Doctor", appointment.doctorName, boldValue = true)
-                        KeyValueRow("Department", appointment.doctorDepartment)
-                        KeyValueRow("Date & Time", "${appointment.date} • ${appointment.timeSlot}")
-                        KeyValueRow("OPD Location", appointment.roomNumber)
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    touchInfoBanner = "Scheduled for ${appointment.patientName} with ${appointment.doctorName} (${appointment.doctorDepartment}) on ${appointment.date} at ${appointment.timeSlot}."
+                                }
+                        ) {
+                            KeyValueRow("Patient Name", appointment.patientName, boldValue = true)
+                            KeyValueRow("Patient ID", patientId)
+                            KeyValueRow("Doctor", appointment.doctorName, boldValue = true)
+                            KeyValueRow("Department", appointment.doctorDepartment)
+                            KeyValueRow("Date & Time", "${appointment.date} • ${appointment.timeSlot}", boldValue = true)
+                            KeyValueRow("OPD Room", appointment.roomNumber)
+                            KeyValueRow("Waiting Period", "~${appointment.estimatedWaitMins} mins ($patientsAhead ahead)", valueColor = MediTealDark, boldValue = true)
+                        }
                     }
                 }
             }
 
+            // Clinic Location Map + Waiting Period Card right on Token Screen
+            ClinicLocationAndWaitCard(
+                appointment = appointment,
+                doctor = doctor,
+                onOpenMap = {
+                    openClinicDirectionsInMaps(
+                        context = context,
+                        clinicName = clinicName,
+                        locality = locality,
+                        latitude = doctor?.latitude ?: 0.0,
+                        longitude = doctor?.longitude ?: 0.0,
+                        onFeedback = onActionFeedback
+                    )
+                },
+                modifier = Modifier.widthIn(max = 460.dp)
+            )
+
+            // Modify Timing (Adjusts Queue on the Fly) & Live Queue
             Row(
-                modifier = Modifier.fillMaxWidth().widthIn(max = 460.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 460.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 OutlinedButton(
-                    onClick = { onActionFeedback("OPD Token ${appointment.tokenNumber} saved to Downloads (Demo)") },
+                    onClick = { showModifySheet = true },
                     shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.weight(1f).height(48.dp)
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("opd_token_modify_timing_btn")
+                ) {
+                    Icon(Icons.Filled.Schedule, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Modify Time", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                }
+                Button(
+                    onClick = onViewQueueStatus,
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("opd_view_queue_button")
+                ) {
+                    Icon(Icons.Filled.Groups, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Live Queue", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 460.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { onActionFeedback("OPD Token ${appointment.tokenNumber} saved to Downloads") },
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
                 ) {
                     Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Download")
+                    Text("Download", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
                 OutlinedButton(
-                    onClick = { onActionFeedback("Sending ${appointment.tokenNumber} to hospital thermal printer (Demo)") },
+                    onClick = { onActionFeedback("Sending ${appointment.tokenNumber} to OPD printer") },
                     shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.weight(1f).height(48.dp)
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
                 ) {
                     Icon(Icons.Outlined.Print, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Print Token")
+                    Text("Print Token", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             }
 
@@ -964,7 +1057,7 @@ fun OpdTokenScreen(
                 patientName = appointment.patientName,
                 tokenNumber = appointment.tokenNumber,
                 doctorName = appointment.doctorName,
-                clinicOrHospital = appointment.roomNumber,
+                clinicOrHospital = clinicName,
                 date = appointment.date,
                 timeSlot = appointment.timeSlot,
                 estimatedWaitMins = appointment.estimatedWaitMins
@@ -973,42 +1066,49 @@ fun OpdTokenScreen(
                 featureConfig = featureConfig,
                 recipientPhone = patientPhone,
                 messageText = tokenShareMsg,
-                whatsAppLabel = "Send on WhatsApp",
-                smsLabel = "Send via SMS",
+                whatsAppLabel = "WhatsApp",
+                smsLabel = "SMS Token",
                 tagPrefix = "opd_token_pass",
                 onFeedback = onActionFeedback,
                 modifier = Modifier.widthIn(max = 460.dp)
             )
-
-            Button(
-                onClick = onViewQueueStatus,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 460.dp)
-                    .height(52.dp)
-                    .testTag("opd_view_queue_button")
-            ) {
-                Icon(Icons.Filled.Groups, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("View Live OPD Queue Status")
-            }
         }
+    }
+
+    if (showModifySheet) {
+        ModifyTimingBottomSheet(
+            appointment = appointment,
+            doctor = doctor,
+            onDismiss = { showModifySheet = false },
+            onConfirm = { newDate, newSlot ->
+                showModifySheet = false
+                onModifyTiming(newDate, newSlot)
+            }
+        )
     }
 }
 
-// Screen 13: OPD Queue Status
+// Screen 13: OPD Queue Status (Clean Live Status + Clinic Map + Modify Timing — NO "Simulate Next" Button)
 @Composable
 fun OpdQueueStatusScreen(
     appointment: Appointment,
+    doctor: Doctor? = null,
     patientPhone: String = "",
     featureConfig: HospitalFeatureConfig = HospitalFeatureConfig(),
     onActionFeedback: (String) -> Unit = {},
     onBack: () -> Unit,
-    onRefreshQueue: () -> Unit
+    onRefreshQueue: () -> Unit,
+    onModifyTiming: (String, String) -> Unit = { _, _ -> }
 ) {
+    val context = LocalContext.current
     val patientsAhead = (appointment.myTokenNumberInt - appointment.currentServingToken).coerceAtLeast(0)
     val progress = if (patientsAhead == 0) 1f else (1f - (patientsAhead / 8f)).coerceIn(0.2f, 0.95f)
+    val clinicName = doctor?.clinicName?.ifBlank { doctor.hospitalName } ?: appointment.roomNumber
+    val locality = doctor?.locality.orEmpty()
+    var showModifySheet by remember { mutableStateOf(false) }
+    var queueInfoNote by remember(appointment.tokenNumber, appointment.currentServingToken) {
+        mutableStateOf<String?>(null)
+    }
 
     Scaffold(
         topBar = {
@@ -1031,9 +1131,15 @@ fun OpdQueueStatusScreen(
                 .background(MaterialTheme.colorScheme.background)
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            MediCareCard(modifier = Modifier.fillMaxWidth()) {
+            MediCareCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        queueInfoNote = "Currently consulting OPD-${appointment.currentServingToken} inside ${appointment.roomNumber}. Your token ${appointment.tokenNumber} has $patientsAhead ahead (~${appointment.estimatedWaitMins} mins wait)."
+                    }
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1043,7 +1149,7 @@ fun OpdQueueStatusScreen(
                         Text("Currently Serving", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(
                             "OPD-${appointment.currentServingToken}",
-                            style = MaterialTheme.typography.displaySmall,
+                            style = MaterialTheme.typography.headlineLarge,
                             color = MediSuccess,
                             fontWeight = FontWeight.Bold
                         )
@@ -1058,7 +1164,7 @@ fun OpdQueueStatusScreen(
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(12.dp))
                 LinearProgressIndicator(
                     progress = { progress },
                     modifier = Modifier
@@ -1068,40 +1174,105 @@ fun OpdQueueStatusScreen(
                     color = MediTeal,
                     trackColor = MediTealSoft
                 )
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         if (patientsAhead == 0) "It's your turn! Proceed to ${appointment.roomNumber}"
                         else "$patientsAhead patient(s) ahead of you",
                         style = MaterialTheme.typography.titleSmall,
-                        color = if (patientsAhead == 0) MediSuccess else MaterialTheme.colorScheme.onSurface
+                        color = if (patientsAhead == 0) MediSuccess else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
                     )
                     Text(
                         "~${appointment.estimatedWaitMins} mins",
                         style = MaterialTheme.typography.titleSmall,
-                        color = MediTeal
+                        color = MediTeal,
+                        fontWeight = FontWeight.Bold
                     )
                 }
+                if (queueInfoNote != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Surface(color = MediTealSoft, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = queueInfoNote!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MediTealDeep,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
             }
+
+            // Clinic Location Map & Waiting Period Card
+            ClinicLocationAndWaitCard(
+                appointment = appointment,
+                doctor = doctor,
+                onOpenMap = {
+                    openClinicDirectionsInMaps(
+                        context = context,
+                        clinicName = clinicName,
+                        locality = locality,
+                        latitude = doctor?.latitude ?: 0.0,
+                        longitude = doctor?.longitude ?: 0.0,
+                        onFeedback = onActionFeedback
+                    )
+                }
+            )
 
             MediCareCard(modifier = Modifier.fillMaxWidth()) {
                 Text("Queue Details", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Spacer(modifier = Modifier.height(8.dp))
-                KeyValueRow("Doctor", appointment.doctorName)
+                KeyValueRow("Doctor", appointment.doctorName, boldValue = true)
                 KeyValueRow("Department", appointment.doctorDepartment)
+                KeyValueRow("Clinic / Hospital", clinicName)
                 KeyValueRow("Consultation Room", appointment.roomNumber)
-                KeyValueRow("Scheduled Slot", "${appointment.date} • ${appointment.timeSlot}")
+                KeyValueRow("Scheduled Slot", "${appointment.date} • ${appointment.timeSlot}", boldValue = true)
+                KeyValueRow("Waiting Period", "~${appointment.estimatedWaitMins} mins", valueColor = MediTealDark, boldValue = true)
                 KeyValueRow("Queue Feed", "Live Clinic Display Sync")
+            }
+
+            // Modify Timing (On-the-fly queue adjustment) + Refresh Live Status (NO "Simulate Next Token Advance")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = { showModifySheet = true },
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 50.dp)
+                        .testTag("queue_modify_timing_btn")
+                ) {
+                    Icon(Icons.Filled.Schedule, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Modify Timing", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                }
+                OutlinedButton(
+                    onClick = onRefreshQueue,
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 50.dp)
+                        .testTag("queue_sync_status_btn")
+                ) {
+                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Refresh Status", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                }
             }
 
             val queueShareMsg = PatientAlertDispatcher.buildTokenAlertMessage(
                 patientName = appointment.patientName,
                 tokenNumber = appointment.tokenNumber,
                 doctorName = appointment.doctorName,
-                clinicOrHospital = appointment.roomNumber,
+                clinicOrHospital = clinicName,
                 date = appointment.date,
                 timeSlot = appointment.timeSlot,
                 estimatedWaitMins = appointment.estimatedWaitMins
@@ -1110,21 +1281,23 @@ fun OpdQueueStatusScreen(
                 featureConfig = featureConfig,
                 recipientPhone = patientPhone,
                 messageText = queueShareMsg,
-                whatsAppLabel = "WhatsApp Queue Update",
-                smsLabel = "SMS Queue Update",
+                whatsAppLabel = "WhatsApp Queue",
+                smsLabel = "SMS Queue",
                 tagPrefix = "opd_queue_status",
                 onFeedback = onActionFeedback
             )
-
-            Button(
-                onClick = onRefreshQueue,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth().height(50.dp)
-            ) {
-                Icon(Icons.Default.Refresh, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Simulate Next Token Advance")
-            }
         }
+    }
+
+    if (showModifySheet) {
+        ModifyTimingBottomSheet(
+            appointment = appointment,
+            doctor = doctor,
+            onDismiss = { showModifySheet = false },
+            onConfirm = { newDate, newSlot ->
+                showModifySheet = false
+                onModifyTiming(newDate, newSlot)
+            }
+        )
     }
 }
