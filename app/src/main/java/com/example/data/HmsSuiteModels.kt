@@ -11,7 +11,7 @@ enum class ActivePortal(val title: String, val subtitle: String) {
 enum class StaffRole(val label: String) {
     NURSE("Nurse"),
     HEAD_NURSE("Head Nurse"),
-    HOSPITAL_STAFF("Hospital Staff")
+    HOSPITAL_STAFF("Receptionist / Staff")
 }
 
 enum class PatientCondition(val label: String) {
@@ -127,7 +127,9 @@ data class DoctorPrescriptionRecord(
     val medicines: List<MedicineItem>,
     val labRecommendations: String,
     val advice: String,
-    val followUpDate: String
+    val followUpDate: String,
+    val imagePath: String = "",
+    val uploadedBy: String = ""
 )
 
 data class IpdPatientCase(

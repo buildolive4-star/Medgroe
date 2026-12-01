@@ -327,4 +327,33 @@ class LocalStorageRepository(context: Context) {
         }
         prefs.edit().putString("app_settings", o.toString()).apply()
     }
+
+    fun loadSavedLocation(): com.example.util.FetchedAddressResult? {
+        val raw = prefs.getString("saved_marked_area", null) ?: return null
+        return runCatching {
+            val o = JSONObject(raw)
+            com.example.util.FetchedAddressResult(
+                formattedAddress = o.getString("formattedAddress"),
+                latitude = o.optDouble("latitude", 12.9716),
+                longitude = o.optDouble("longitude", 77.5946),
+                subLocality = o.optString("subLocality", ""),
+                city = o.optString("city", ""),
+                postalCode = o.optString("postalCode", ""),
+                isManualPin = o.optBoolean("isManualPin", false)
+            )
+        }.getOrNull()
+    }
+
+    fun saveLocation(loc: com.example.util.FetchedAddressResult) {
+        val o = JSONObject().apply {
+            put("formattedAddress", loc.formattedAddress)
+            put("latitude", loc.latitude)
+            put("longitude", loc.longitude)
+            put("subLocality", loc.subLocality)
+            put("city", loc.city)
+            put("postalCode", loc.postalCode)
+            put("isManualPin", loc.isManualPin)
+        }
+        prefs.edit().putString("saved_marked_area", o.toString()).apply()
+    }
 }

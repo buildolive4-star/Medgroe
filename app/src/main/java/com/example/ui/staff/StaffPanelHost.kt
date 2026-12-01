@@ -42,6 +42,7 @@ object StaffRoutes {
     const val LOGIN = "staff_login"
     const val OTP_SETUP = "staff_otp_setup"
     const val DASHBOARD = "staff_dashboard"
+    const val RECEPTION_DESK = "staff_reception_desk"
     const val MY_DUTY = "staff_my_duty"
     const val SHIFT_SCHEDULE = "staff_shift_schedule"
     const val PATIENT_ASSIGNMENT = "staff_patient_assignment"
@@ -108,6 +109,7 @@ fun StaffPanelHost(
     val sidebarItems = remember(uiState.staffRole, cfg, isSuper) {
         buildList {
             add(StaffNavItem("Dashboard", StaffRoutes.DASHBOARD, Icons.Outlined.Dashboard))
+            add(StaffNavItem("Reception Desk (Fees & Rx)", StaffRoutes.RECEPTION_DESK, Icons.Filled.CurrencyRupee))
             if (cfg.liveChatEnabled || isSuper) {
                 add(StaffNavItem("Live Team Chat", StaffRoutes.CHAT, Icons.Filled.Forum))
             }
@@ -149,8 +151,8 @@ fun StaffPanelHost(
     val bottomTabs = remember {
         listOf(
             Triple("Home", StaffRoutes.DASHBOARD, Icons.Filled.Home),
+            Triple("Reception", StaffRoutes.RECEPTION_DESK, Icons.Filled.CurrencyRupee),
             Triple("Patients", StaffRoutes.PATIENT_ASSIGNMENT, Icons.Filled.People),
-            Triple("Tasks", StaffRoutes.CARE_CHECKLIST, Icons.Filled.Checklist),
             Triple("Chat", StaffRoutes.CHAT, Icons.Filled.Forum),
             Triple("Profile", StaffRoutes.PROFILE, Icons.Filled.Person)
         )
@@ -220,6 +222,25 @@ fun StaffPanelHost(
                             onOpenDrawer = if (isWide) null else ({ scope.launch { drawerState.open() } }),
                             onNavigate = { navController.navigate(it) { launchSingleTop = true } },
                             onOpenPatient = { navController.navigate(StaffRoutes.patientDetails(it)) }
+                        )
+                    }
+                    composable(StaffRoutes.RECEPTION_DESK) {
+                        StaffReceptionistDeskScreen(
+                            uiState = uiState,
+                            onOpenDrawer = if (isWide) null else ({ scope.launch { drawerState.open() } }),
+                            onUpdateDoctorFee = { docId, newFee -> viewModel.updateDoctorConsultationFee(docId, newFee) },
+                            onUpdateOpdFee = { aptId, newFee, paid -> viewModel.updateOpdVisitFee(aptId, newFee, paid) },
+                            onUploadPrescriptionImage = { patientName, doctorName, title, notes, imagePath ->
+                                viewModel.uploadPrescriptionImage(
+                                    patientName = patientName,
+                                    doctorName = doctorName,
+                                    diagnosisOrTitle = title,
+                                    notes = notes,
+                                    imagePath = imagePath,
+                                    uploadedByRole = "Receptionist"
+                                )
+                            },
+                            onToast = { viewModel.showToast(it) }
                         )
                     }
                     composable(StaffRoutes.MY_DUTY) {

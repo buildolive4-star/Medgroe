@@ -61,6 +61,8 @@ fun PatientDashboardScreen(
     noticeBanner: String = "",
     chatEnabled: Boolean = true,
     gpsEnabled: Boolean = true,
+    showSwitchPortal: Boolean = false,
+    onSwitchPortal: () -> Unit = {},
     onOpenDrawer: (() -> Unit)?,
     onOpenNotifications: () -> Unit,
     onOpenLiveChat: () -> Unit = {},
@@ -71,6 +73,7 @@ fun PatientDashboardScreen(
     onSelectDoctorFromSearch: (String) -> Unit = { onBookDoctor() },
     onLocationDetecting: (Boolean) -> Unit = {},
     onLocationDetected: (FetchedAddressResult) -> Unit = {},
+    onManualLocationSaved: (FetchedAddressResult) -> Unit = onLocationDetected,
     onLocationDetectionFailed: (String) -> Unit = {},
     onOpenOpdToken: (String) -> Unit,
     onOpenOpdQueue: (String) -> Unit = { onOpenOpdToken(it) },
@@ -93,6 +96,10 @@ fun PatientDashboardScreen(
     var smartSearchQuery by remember { mutableStateOf("") }
     var showSuggestions by remember { mutableStateOf(false) }
     var autoPromptedLocation by remember { mutableStateOf(false) }
+    var showManualPinBox by remember { mutableStateOf(false) }
+    var pinOrAreaInput by remember { mutableStateOf("") }
+    var pinResolveError by remember { mutableStateOf<String?>(null) }
+    var isResolvingPin by remember { mutableStateOf(false) }
 
     fun triggerLocationDetection() {
         if (!gpsEnabled) return
@@ -101,8 +108,28 @@ fun PatientDashboardScreen(
             val result = LocationAddressHelper.fetchCurrentAddress(context)
             result.onSuccess { fetched ->
                 onLocationDetected(fetched)
+                showManualPinBox = false
+                pinResolveError = null
             }.onFailure { err ->
-                onLocationDetectionFailed(err.message ?: "Turn on GPS to detect nearby doctors")
+                onLocationDetectionFailed(err.message ?: "GPS unavailable — enter PIN or area below")
+                showManualPinBox = true
+            }
+        }
+    }
+
+    fun savePinOrArea(raw: String) {
+        scope.launch {
+            isResolvingPin = true
+            pinResolveError = null
+            val res = LocationAddressHelper.resolvePinOrArea(context, raw)
+            isResolvingPin = false
+            res.onSuccess { fetched ->
+                onManualLocationSaved(fetched)
+                pinOrAreaInput = fetched.postalCode.ifBlank { fetched.subLocality }
+                showManualPinBox = false
+                pinResolveError = null
+            }.onFailure { err ->
+                pinResolveError = err.message ?: "Enter a valid 6-digit PIN or area name"
             }
         }
     }
@@ -115,7 +142,8 @@ fun PatientDashboardScreen(
         if (granted) {
             triggerLocationDetection()
         } else {
-            onLocationDetectionFailed("Allow Location permission to auto-detect nearby doctors")
+            onLocationDetectionFailed("Location permission denied — enter PIN or area below")
+            showManualPinBox = true
         }
     }
 
@@ -150,12 +178,21 @@ fun PatientDashboardScreen(
     val nearbyDoctors = remember(uiState.doctors, uiState.detectedLocation) {
         val loc = uiState.detectedLocation
         if (loc != null) {
+            val tokens = listOf(loc.subLocality, loc.city, loc.postalCode)
+                .map { it.trim().lowercase() }
+                .filter { it.length >= 3 }
             uiState.doctors.map { doc ->
                 val rawKm = if (doc.latitude != 0.0 || doc.longitude != 0.0) {
                     LocationAddressHelper.distanceKm(loc.latitude, loc.longitude, doc.latitude, doc.longitude)
                 } else 999.0
-                doc to rawKm
-            }.sortedBy { it.second }
+                val haystack = "${doc.locality} ${doc.clinicName} ${doc.hospitalName}".lowercase()
+                val areaMatch = tokens.any { haystack.contains(it) }
+                Triple(doc, rawKm, areaMatch)
+            }.sortedWith(
+                compareByDescending<Triple<Doctor, Double, Boolean>> { it.third }
+                    .thenBy { it.second }
+                    .thenByDescending { it.first.availableToday }
+            ).map { it.first to it.second }
         } else {
             uiState.doctors.sortedByDescending { it.availableToday }.map { it to null }
         }
@@ -222,6 +259,18 @@ fun PatientDashboardScreen(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (showSwitchPortal) {
+                        IconButton(
+                            onClick = onSwitchPortal,
+                            modifier = Modifier.testTag("patient_header_switch_portal_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.SwapHoriz,
+                                contentDescription = "Switch Hospital Portal",
+                                tint = MediTealDark
+                            )
+                        }
+                    }
                     if (chatEnabled) {
                         IconButton(
                             onClick = onOpenLiveChat,
@@ -282,100 +331,191 @@ fun PatientDashboardScreen(
             }
         }
 
-        // 1B. Auto-Detected Live Location Bar
+        // 1B. Auto-Detect GPS + Manual PIN / Area Marker & Saved Area Card
         if (gpsEnabled) {
             item {
                 val detected = uiState.detectedLocation
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(18.dp),
                     color = if (detected != null) MediTealSoft else MaterialTheme.colorScheme.surface,
                     border = BorderStroke(
                         1.dp,
-                        if (detected != null) MediTeal.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant
+                        if (detected != null) MediTeal.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outlineVariant
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable {
-                            if (LocationAddressHelper.hasLocationPermission(context)) {
-                                triggerLocationDetection()
-                            } else {
-                                locationPermissionLauncher.launch(
-                                    arrayOf(
-                                        Manifest.permission.ACCESS_FINE_LOCATION,
-                                        Manifest.permission.ACCESS_COARSE_LOCATION
-                                    )
-                                )
-                            }
-                        }
                         .testTag("patient_auto_location_bar")
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(MediTeal.copy(alpha = 0.16f)),
-                            contentAlignment = Alignment.Center
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (uiState.isDetectingLocation) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MediTeal
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(MediTeal.copy(alpha = 0.16f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (uiState.isDetectingLocation || isResolvingPin) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MediTeal
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = if (detected?.isManualPin == true) Icons.Filled.PinDrop else Icons.Filled.MyLocation,
+                                        contentDescription = "Patient area location",
+                                        tint = MediTeal,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = when {
+                                        uiState.isDetectingLocation -> "Detecting GPS location..."
+                                        detected != null -> detected.shortLocalityLabel
+                                        else -> "Set Your Area or PIN Code"
+                                    },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MediTealDeep,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                            } else {
-                                Icon(
-                                    Icons.Filled.MyLocation,
-                                    contentDescription = "Auto-detected location",
-                                    tint = MediTeal,
-                                    modifier = Modifier.size(20.dp)
+                                Text(
+                                    text = when {
+                                        uiState.isDetectingLocation -> "Finding nearby clinics & OPD doctors"
+                                        detected != null && detected.isManualPin -> "Saved Area • ${detected.formattedAddress}"
+                                        detected != null -> "Live GPS Saved • ${detected.formattedAddress}"
+                                        uiState.locationError != null -> uiState.locationError
+                                        else -> "Use GPS or enter 6-digit PIN / Area to see nearby doctors"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (uiState.locationError != null && detected == null) MediWarning else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = when {
-                                    uiState.isDetectingLocation -> "Detecting your location..."
-                                    detected != null -> detected.shortLocalityLabel
-                                    else -> "Auto-Detect Your Location"
-                                },
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MediTealDeep,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = when {
-                                    uiState.isDetectingLocation -> "Finding nearby clinics & OPD doctors"
-                                    detected != null -> "Live GPS • Showing nearby doctors & clinics"
-                                    uiState.locationError != null -> uiState.locationError
-                                    else -> "Tap to find nearby doctors & shortest OPD queues"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MediTeal
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                text = if (detected != null) "Refresh" else "Detect",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                            )
+                            Button(
+                                onClick = {
+                                    if (LocationAddressHelper.hasLocationPermission(context)) {
+                                        triggerLocationDetection()
+                                    } else {
+                                        locationPermissionLauncher.launch(
+                                            arrayOf(
+                                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                                Manifest.permission.ACCESS_COARSE_LOCATION
+                                            )
+                                        )
+                                    }
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.weight(1f).height(40.dp).testTag("patient_gps_detect_btn")
+                            ) {
+                                Icon(Icons.Filled.MyLocation, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(if (detected != null) "Refresh GPS" else "Auto Detect", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    showManualPinBox = !showManualPinBox
+                                    pinResolveError = null
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.weight(1f).height(40.dp).testTag("patient_manual_pin_toggle_btn")
+                            ) {
+                                Icon(Icons.Filled.EditLocationAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(if (showManualPinBox) "Hide PIN Box" else "Enter PIN / Area", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+
+                        AnimatedVisibility(visible = showManualPinBox) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.surface)
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "Enter 6-digit PIN code or Area name (auto-saved):",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MediTealDark,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                OutlinedTextField(
+                                    value = pinOrAreaInput,
+                                    onValueChange = {
+                                        pinOrAreaInput = it
+                                        pinResolveError = null
+                                    },
+                                    label = { Text("PIN Code or Area") },
+                                    placeholder = { Text("e.g. 560038, 411001, Indiranagar") },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("patient_manual_pin_input")
+                                )
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    val quickAreas = listOf(
+                                        "560038" to "560038 • Indiranagar",
+                                        "560034" to "560034 • Koramangala",
+                                        "411001" to "411001 • Pune",
+                                        "400001" to "400001 • Mumbai"
+                                    )
+                                    items(quickAreas) { (code, label) ->
+                                        AssistChip(
+                                            onClick = {
+                                                pinOrAreaInput = code
+                                                savePinOrArea(code)
+                                            },
+                                            label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                                        )
+                                    }
+                                }
+                                if (pinResolveError != null) {
+                                    Text(
+                                        text = pinResolveError!!,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MediDanger,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                                Button(
+                                    onClick = { savePinOrArea(pinOrAreaInput) },
+                                    enabled = !isResolvingPin,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(44.dp)
+                                        .testTag("patient_save_pin_area_btn")
+                                ) {
+                                    Icon(Icons.Filled.BookmarkAdded, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(if (isResolvingPin) "Saving Area..." else "Mark & Save Area", fontWeight = FontWeight.Bold)
+                                }
+                            }
                         }
                     }
                 }
@@ -961,14 +1101,23 @@ fun PatientDashboardScreen(
             }
         }
 
-        // 3C. UPFRONT NEARBY DOCTORS (AUTO-DETECTED LOCATION)
+        // 3C. UPFRONT NEARBY & SUGGESTED DOCTORS (AUTO-DETECTED / SAVED AREA)
         item {
             val detected = uiState.detectedLocation
             SectionHeader(
-                title = if (detected != null) "Nearby Doctors" else "Nearby Doctors & Clinics",
+                title = if (detected != null) "Nearby & Suggested Doctors" else "Nearby Doctors & Clinics",
                 actionLabel = "See All",
                 onActionClick = onBookDoctor
             )
+            if (detected != null) {
+                Text(
+                    text = "Showing doctors closest to ${detected.shortLocalityLabel}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MediTealDark,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
             Spacer(modifier = Modifier.height(10.dp))
             Column(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -977,9 +1126,9 @@ fun PatientDashboardScreen(
                 nearbyDoctors.take(4).forEach { (doctor, distanceKm) ->
                     val distanceBadge = when {
                         distanceKm != null && distanceKm <= 50.0 ->
-                            String.format(Locale.US, "%.1f km away", distanceKm.coerceAtLeast(0.3))
+                            String.format(Locale.US, "%.1f km • %s", distanceKm.coerceAtLeast(0.3), doctor.locality.ifBlank { "Clinic" })
                         detected != null ->
-                            "Near ${detected.city.ifBlank { detected.shortLocalityLabel }}"
+                            "Suggested • ${doctor.locality.ifBlank { detected.city }}"
                         doctor.locality.isNotBlank() -> doctor.locality
                         else -> "MediCare Clinic"
                     }

@@ -247,6 +247,40 @@ fun StaffDashboardScreen(
             }
         }
 
+        // Receptionist Front Desk Banner (Edit Fees & Upload Prescription Image)
+        item {
+            MediCareCard(
+                containerColor = MediTealSoft,
+                onClick = { onNavigate(StaffRoutes.RECEPTION_DESK) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("staff_dashboard_reception_desk_card")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Filled.Desk, contentDescription = null, tint = MediTealDark, modifier = Modifier.size(28.dp))
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text("Receptionist Desk: Fees & Rx Upload", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MediTealDark)
+                            Text("Edit doctor/OPD consultation fees & upload prescription photos", style = MaterialTheme.typography.bodySmall, color = MediNavy)
+                        }
+                    }
+                    Button(
+                        onClick = { onNavigate(StaffRoutes.RECEPTION_DESK) },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = MediTeal),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text("Open", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
         // Head Nurse Management Shortcut Banner
         if (uiState.staffRole == StaffRole.HEAD_NURSE) {
             item {
@@ -266,6 +300,7 @@ fun StaffDashboardScreen(
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val quick = buildList {
+                    add("Reception: Edit Fees & Rx" to StaffRoutes.RECEPTION_DESK)
                     if (uiState.featureConfig.liveChatEnabled || uiState.isMainAdmin) {
                         add("Live Team Chat" to StaffRoutes.CHAT)
                     }

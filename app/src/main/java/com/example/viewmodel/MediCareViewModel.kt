@@ -123,7 +123,8 @@ class MediCareViewModel(
             healthDocuments = localRepo.loadDocuments(),
             notifications = localRepo.loadNotifications(),
             supportTickets = localRepo.loadSupportTickets(),
-            settings = localRepo.loadSettings()
+            settings = localRepo.loadSettings(),
+            detectedLocation = localRepo.loadSavedLocation()
         )
     }
 
@@ -355,6 +356,7 @@ class MediCareViewModel(
     }
 
     fun onLocationDetected(result: FetchedAddressResult) {
+        localRepo.saveLocation(result)
         _uiState.update {
             it.copy(
                 detectedLocation = result,
@@ -362,6 +364,18 @@ class MediCareViewModel(
                 locationError = null
             )
         }
+    }
+
+    fun saveManualArea(result: FetchedAddressResult) {
+        localRepo.saveLocation(result)
+        _uiState.update {
+            it.copy(
+                detectedLocation = result,
+                isDetectingLocation = false,
+                locationError = null
+            )
+        }
+        showMessage("Area marked & saved: ${result.shortLocalityLabel}")
     }
 
     fun onLocationDetectionFailed(message: String) {
@@ -626,6 +640,84 @@ class MediCareViewModel(
             firestoreRepo.deleteHealthDocument(docId)
         }
         showMessage("Health document deleted.")
+    }
+
+    fun uploadPatientPrescriptionImage(
+        title: String,
+        doctorName: String,
+        notes: String,
+        imagePath: String
+    ): Prescription {
+        val profile = _uiState.value.patientProfile
+        val cleanTitle = title.trim().ifBlank { "Uploaded Prescription Photo" }
+        val cleanDoctor = doctorName.trim().ifBlank { "Attending Physician" }
+        val cleanNotes = notes.trim().ifBlank { "Uploaded by patient from device gallery" }
+        val rxId = "RX-IMG-${Random.nextInt(1000, 9999)}"
+        val newRx = Prescription(
+            id = rxId,
+            title = cleanTitle,
+            date = "Today",
+            doctorName = cleanDoctor,
+            doctorQualification = "Uploaded Rx Record",
+            department = "OPD / Clinic",
+            patientName = profile.fullName,
+            patientId = profile.patientId,
+            diagnosis = cleanTitle,
+            symptoms = cleanNotes,
+            medicines = emptyList(),
+            labRecommendations = emptyList(),
+            followUpDate = "As advised",
+            advice = cleanNotes,
+            imagePath = imagePath,
+            uploadedBy = "Patient (${profile.fullName})"
+        )
+        _uiState.update { it.copy(prescriptions = listOf(newRx) + it.prescriptions) }
+        viewModelScope.launch {
+            firestoreRepo.publishHospitalSyncEvent(
+                recordId = rxId,
+                eventType = "PRESCRIPTION_IMAGE",
+                title = "Patient Uploaded Rx: $cleanTitle",
+                subtitle = cleanDoctor,
+                patientName = profile.fullName,
+                department = "OPD",
+                status = "UPLOADED",
+                details = cleanNotes,
+                authorName = profile.fullName,
+                authorRole = "PATIENT"
+            )
+        }
+        showMessage("Prescription image uploaded & saved ($rxId)")
+        return newRx
+    }
+
+    fun attachImageToPrescription(prescriptionId: String, imagePath: String) {
+        _uiState.update { state ->
+            state.copy(
+                prescriptions = state.prescriptions.map { rx ->
+                    if (rx.id == prescriptionId) {
+                        rx.copy(imagePath = imagePath, uploadedBy = rx.uploadedBy.ifBlank { "Patient" })
+                    } else rx
+                }
+            )
+        }
+        showMessage("Prescription image attached to $prescriptionId")
+    }
+
+    fun syncDoctorFeesFromReception(updatedDoctors: List<Doctor>) {
+        if (updatedDoctors.isEmpty()) return
+        val feeById = updatedDoctors.associate { it.id to it.consultationFeeInr }
+        val feeByName = updatedDoctors.associate { it.name.lowercase() to it.consultationFeeInr }
+        _uiState.update { state ->
+            var changed = false
+            val synced = state.doctors.map { doc ->
+                val newFee = feeById[doc.id] ?: feeByName[doc.name.lowercase()]
+                if (newFee != null && newFee != doc.consultationFeeInr) {
+                    changed = true
+                    doc.copy(consultationFeeInr = newFee)
+                } else doc
+            }
+            if (changed) state.copy(doctors = synced) else state
+        }
     }
 
     fun markNotificationRead(id: String) {

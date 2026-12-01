@@ -191,6 +191,8 @@ fun AdminPanelHost(
                     composable(AdminRoutes.DASHBOARD) {
                         AdminDashboardScreen(
                             uiState = uiState,
+                            showSwitchPortal = uiState.lockedPanel == "ALL",
+                            onSwitchPortal = onSwitchPortal,
                             onOpenDrawer = if (isWide) null else ({ scope.launch { drawerState.open() } }),
                             onNavigate = { navController.navigate(it) { launchSingleTop = true } }
                         )

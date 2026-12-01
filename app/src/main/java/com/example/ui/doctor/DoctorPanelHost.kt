@@ -149,13 +149,16 @@ fun DoctorPanelHost(
             }
         }
 
+        var activePatientIdForRx by remember { mutableStateOf<String?>(null) }
+        var activePatientNameForHistory by remember { mutableStateOf<String?>(null) }
+
         val bottomTabs = remember {
             listOf(
                 Triple("Queue", DoctorRoutes.OPD_QUEUE, Icons.Filled.Groups),
-                Triple("Command", DoctorRoutes.DASHBOARD, Icons.Filled.Dashboard),
-                Triple("IPD", DoctorRoutes.IPD_PATIENTS, Icons.Filled.LocalHospital),
-                Triple("Chat", DoctorRoutes.CHAT, Icons.Filled.Forum),
-                Triple("Profile", DoctorRoutes.PROFILE, Icons.Filled.Person)
+                Triple("E-Rx", DoctorRoutes.E_PRESCRIPTION, Icons.Filled.EditNote),
+                Triple("History", DoctorRoutes.PATIENT_HISTORY, Icons.Filled.History),
+                Triple("Follow-up", DoctorRoutes.FOLLOW_UPS, Icons.Filled.EventRepeat),
+                Triple("Command", DoctorRoutes.DASHBOARD, Icons.Filled.Dashboard)
             )
         }
 
@@ -232,6 +235,8 @@ fun DoctorPanelHost(
                     composable(DoctorRoutes.DASHBOARD) {
                         DoctorDashboardScreen(
                             uiState = uiState,
+                            showSwitchPortal = !isLockedApk,
+                            onSwitchPortal = onSwitchPortal,
                             onOpenDrawer = if (isWide) null else ({ scope.launch { drawerState.open() } }),
                             onNavigate = { navController.navigate(it) { launchSingleTop = true } },
                             onStartNextConsultation = {
@@ -243,6 +248,18 @@ fun DoctorPanelHost(
                             onOpenIpdPatient = { admId -> navController.navigate(DoctorRoutes.ipdDetails(admId)) },
                             onCallPatient = { viewModel.updateQueueStatus(it, com.example.data.QueueStatus.CALLED) },
                             onMarkCompleted = { viewModel.updateQueueStatus(it, com.example.data.QueueStatus.COMPLETED) },
+                            onAddWalkInPatient = { name, age, gender, mobile, bloodGroup, reason, allergies, followUp, bp, temp ->
+                                viewModel.addDoctorWalkInPatient(name, age, gender, mobile, bloodGroup, reason, allergies, followUp, bp, temp)
+                            },
+                            onOpenHistoryFor = { patName ->
+                                activePatientNameForHistory = patName
+                                navController.navigate(DoctorRoutes.PATIENT_HISTORY) { launchSingleTop = true }
+                            },
+                            onOpenPrescriptionFor = { pat ->
+                                activePatientIdForRx = pat.appointmentId
+                                navController.navigate(DoctorRoutes.E_PRESCRIPTION) { launchSingleTop = true }
+                            },
+                            onUpdateFollowUpDate = { aptId, date -> viewModel.updatePatientFollowUpDate(aptId, date) },
                             onToast = { viewModel.showToast(it) }
                         )
                     }
@@ -262,7 +279,10 @@ fun DoctorPanelHost(
                             apt = apt,
                             onBack = { navController.popBackStack() },
                             onStartConsult = { navController.navigate(DoctorRoutes.consultation(apt.appointmentId)) },
-                            onViewHistory = { navController.navigate(DoctorRoutes.PATIENT_HISTORY) },
+                            onViewHistory = {
+                                activePatientNameForHistory = apt.patientName
+                                navController.navigate(DoctorRoutes.PATIENT_HISTORY)
+                            },
                             onRescheduleRequest = { viewModel.showToast("Reschedule request sent to reception") }
                         )
                     }
@@ -272,6 +292,8 @@ fun DoctorPanelHost(
                         } else {
                             DoctorOpdQueueScreen(
                                 uiState = uiState,
+                                showSwitchPortal = !isLockedApk,
+                                onSwitchPortal = onSwitchPortal,
                                 onOpenDrawer = if (isWide) null else ({ scope.launch { drawerState.open() } }),
                                 onCallPatient = { viewModel.updateQueueStatus(it, com.example.data.QueueStatus.CALLED) },
                                 onStartConsult = {
@@ -281,6 +303,18 @@ fun DoctorPanelHost(
                                 onSkipPatient = { viewModel.updateQueueStatus(it, com.example.data.QueueStatus.SKIPPED) },
                                 onMarkCompleted = { viewModel.updateQueueStatus(it, com.example.data.QueueStatus.COMPLETED) },
                                 onOpenPrescription = { navController.navigate(DoctorRoutes.E_PRESCRIPTION) },
+                                onOpenPrescriptionFor = { pat ->
+                                    activePatientIdForRx = pat.appointmentId
+                                    navController.navigate(DoctorRoutes.E_PRESCRIPTION) { launchSingleTop = true }
+                                },
+                                onOpenHistory = { patName ->
+                                    activePatientNameForHistory = patName
+                                    navController.navigate(DoctorRoutes.PATIENT_HISTORY) { launchSingleTop = true }
+                                },
+                                onUpdateFollowUpDate = { aptId, date -> viewModel.updatePatientFollowUpDate(aptId, date) },
+                                onAddWalkInPatient = { name, age, gender, mobile, bloodGroup, reason, allergies, followUp, bp, temp ->
+                                    viewModel.addDoctorWalkInPatient(name, age, gender, mobile, bloodGroup, reason, allergies, followUp, bp, temp)
+                                },
                                 onToast = { viewModel.showToast(it) }
                             )
                         }
@@ -295,14 +329,24 @@ fun DoctorPanelHost(
                                 apt = apt,
                                 onBack = { navController.popBackStack() },
                                 onSaveConsultation = { rec, complete -> viewModel.saveConsultation(rec, if (complete) apt.appointmentId else null) },
-                                onOpenPrescriptionBuilder = { navController.navigate(DoctorRoutes.E_PRESCRIPTION) },
+                                onOpenPrescriptionBuilder = {
+                                    activePatientIdForRx = apt.appointmentId
+                                    navController.navigate(DoctorRoutes.E_PRESCRIPTION)
+                                },
                                 onOpenLabOrders = { navController.navigate(DoctorRoutes.LAB_ORDERS) },
-                                onOpenHistory = { navController.navigate(DoctorRoutes.PATIENT_HISTORY) }
+                                onOpenHistory = {
+                                    activePatientNameForHistory = apt.patientName
+                                    navController.navigate(DoctorRoutes.PATIENT_HISTORY)
+                                }
                             )
                         }
                     }
                     composable(DoctorRoutes.PATIENT_HISTORY) {
-                        DoctorPatientHistoryScreen(uiState = uiState, onBack = { navController.popBackStack() })
+                        DoctorPatientHistoryScreen(
+                            uiState = uiState,
+                            initialPatientName = activePatientNameForHistory,
+                            onBack = { navController.popBackStack() }
+                        )
                     }
                     composable(DoctorRoutes.E_PRESCRIPTION) {
                         if (!cfg.doctorPrescriptionEnabled && !isSuper) {
@@ -310,6 +354,7 @@ fun DoctorPanelHost(
                         } else {
                             DoctorEPrescriptionScreen(
                                 uiState = uiState,
+                                initialPatientId = activePatientIdForRx,
                                 onOpenDrawer = if (isWide) null else ({ scope.launch { drawerState.open() } }),
                                 onSaveAndPreview = { rx ->
                                     viewModel.savePrescription(rx)
@@ -322,7 +367,13 @@ fun DoctorPanelHost(
                     composable(DoctorRoutes.RX_PREVIEW) { e ->
                         val rxId = e.arguments?.getString("rxId") ?: ""
                         val rx = uiState.doctorPrescriptions.find { it.id == rxId } ?: uiState.doctorPrescriptions.first()
-                        DoctorPrescriptionPreviewScreen(rx = rx, doctor = uiState.doctorProfile, onBack = { navController.popBackStack() }, onToast = { viewModel.showToast(it) })
+                        DoctorPrescriptionPreviewScreen(
+                            rx = rx,
+                            doctor = uiState.doctorProfile,
+                            onBack = { navController.popBackStack() },
+                            onAttachImage = { path -> viewModel.attachImageToDoctorPrescription(rx.id, path) },
+                            onToast = { viewModel.showToast(it) }
+                        )
                     }
                     composable(DoctorRoutes.IPD_PATIENTS) {
                         if (!cfg.doctorIpdRoundsEnabled && !isSuper) {
@@ -406,7 +457,20 @@ fun DoctorPanelHost(
                         DoctorDischargeSummaryScreen(uiState = uiState, onBack = { navController.popBackStack() }, onGenerate = { viewModel.saveDischargeSummaryText(it) }, onToast = { viewModel.showToast(it) })
                     }
                     composable(DoctorRoutes.FOLLOW_UPS) {
-                        DoctorFollowUpsScreen(uiState = uiState, onBack = { navController.popBackStack() }, onToast = { viewModel.showToast(it) })
+                        DoctorFollowUpsScreen(
+                            uiState = uiState,
+                            onBack = { navController.popBackStack() },
+                            onUpdateFollowUpDate = { aptId, date -> viewModel.updatePatientFollowUpDate(aptId, date) },
+                            onOpenPrescriptionFor = { pat ->
+                                activePatientIdForRx = pat.appointmentId
+                                navController.navigate(DoctorRoutes.E_PRESCRIPTION) { launchSingleTop = true }
+                            },
+                            onOpenHistory = { patName ->
+                                activePatientNameForHistory = patName
+                                navController.navigate(DoctorRoutes.PATIENT_HISTORY) { launchSingleTop = true }
+                            },
+                            onToast = { viewModel.showToast(it) }
+                        )
                     }
                     composable(DoctorRoutes.SCHEDULE) {
                         if (!cfg.doctorScheduleLeaveEnabled && !isSuper) {

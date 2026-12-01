@@ -579,23 +579,116 @@ fun DoctorDischargeSummaryScreen(
 
 // Pages 22–28: Follow-ups, Schedule, Leave, Consultation History, Notifications, Profile, Settings
 @Composable
-fun DoctorFollowUpsScreen(uiState: HmsSuiteUiState, onBack: () -> Unit, onToast: (String) -> Unit) {
-    Scaffold(topBar = { MediCareTopBar("Follow-up Management", onBack = onBack) }) { padding ->
-        LazyColumn(modifier = Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(uiState.consultations, key = { it.id }) { c ->
+fun DoctorFollowUpsScreen(
+    uiState: HmsSuiteUiState,
+    onBack: () -> Unit,
+    onUpdateFollowUpDate: (String, String) -> Unit = { _, _ -> },
+    onOpenPrescriptionFor: (DoctorOpdItem) -> Unit = {},
+    onOpenHistory: (String) -> Unit = {},
+    onToast: (String) -> Unit
+) {
+    var editingItem by remember { mutableStateOf<DoctorOpdItem?>(null) }
+    var draftDate by remember { mutableStateOf("") }
+
+    Scaffold(topBar = { MediCareTopBar("Follow-up Dates & Schedule", "${uiState.opdQueue.size} OPD patients", onBack = onBack) }) { padding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .background(MaterialTheme.colorScheme.background),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                SectionHeader("Active OPD Queue Follow-up Dates")
+            }
+            items(uiState.opdQueue, key = { it.appointmentId }) { q ->
                 MediCareCard(modifier = Modifier.fillMaxWidth()) {
-                    Text(c.patientName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    KeyValueRow("Patient ID", c.patientId)
-                    KeyValueRow("Previous Diagnosis", c.primaryDiagnosis)
-                    KeyValueRow("Follow-up Date", c.followUpDate, valueColor = MediTeal, boldValue = true)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("${q.tokenNumber} • ${q.patientName}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text("${q.patientId} • ${q.reason}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        StatusPill(q.followUpDate.ifBlank { "Set Date" }, MediTealSoft, MediTealDark)
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(listOf("After 3 Days", "After 7 Days", "After 15 Days", "After 1 Month")) { preset ->
+                            FilterChip(
+                                selected = q.followUpDate.equals(preset, ignoreCase = true),
+                                onClick = { onUpdateFollowUpDate(q.appointmentId, preset) },
+                                label = { Text(preset, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { onToast("Follow-up slot booked for ${c.patientName}") }, modifier = Modifier.weight(1f)) { Text("Book Follow-up") }
-                        OutlinedButton(onClick = { onToast("Follow-up marked completed") }, modifier = Modifier.weight(1f)) { Text("Mark Done") }
+                        OutlinedButton(
+                            onClick = {
+                                editingItem = q
+                                draftDate = q.followUpDate
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Edit Date", style = MaterialTheme.typography.labelSmall) }
+                        OutlinedButton(
+                            onClick = { onOpenHistory(q.patientName) },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("History", style = MaterialTheme.typography.labelSmall) }
+                        Button(
+                            onClick = { onOpenPrescriptionFor(q) },
+                            colors = ButtonDefaults.buttonColors(containerColor = DocSapphireDeep),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Write Rx", style = MaterialTheme.typography.labelSmall) }
+                    }
+                }
+            }
+
+            if (uiState.consultations.isNotEmpty()) {
+                item { SectionHeader("Past Consultation Follow-ups") }
+                items(uiState.consultations, key = { it.id }) { c ->
+                    MediCareCard(modifier = Modifier.fillMaxWidth()) {
+                        Text(c.patientName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        KeyValueRow("Patient ID", c.patientId)
+                        KeyValueRow("Previous Diagnosis", c.primaryDiagnosis)
+                        KeyValueRow("Follow-up Date", c.followUpDate, valueColor = MediTeal, boldValue = true)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { onOpenHistory(c.patientName) }, modifier = Modifier.weight(1f)) { Text("Medical History") }
+                            Button(onClick = { onToast("Follow-up confirmed for ${c.patientName} (${c.followUpDate})") }, modifier = Modifier.weight(1f)) { Text("Confirm Slot") }
+                        }
                     }
                 }
             }
         }
+    }
+
+    editingItem?.let { target ->
+        AlertDialog(
+            onDismissRequest = { editingItem = null },
+            title = { Text("Update Follow-up Date") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${target.patientName} (${target.tokenNumber})", style = MaterialTheme.typography.bodySmall, color = MediTealDark, fontWeight = FontWeight.SemiBold)
+                    OutlinedTextField(
+                        value = draftDate,
+                        onValueChange = { draftDate = it },
+                        label = { Text("Follow-up Date") },
+                        placeholder = { Text("e.g., 12 Dec 2026 or After 7 Days") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    onUpdateFollowUpDate(target.appointmentId, draftDate)
+                    editingItem = null
+                }) { Text("Save Date") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingItem = null }) { Text("Cancel") }
+            }
+        )
     }
 }
 

@@ -462,6 +462,8 @@ private fun MediCareNavHost(
                 noticeBanner = cfg.hospitalNoticeBanner,
                 chatEnabled = cfg.liveChatEnabled || isSuper,
                 gpsEnabled = cfg.gpsAutofetchEnabled || isSuper,
+                showSwitchPortal = !isLockedApk,
+                onSwitchPortal = onSwitchPortal,
                 onOpenDrawer = onOpenDrawer,
                 onOpenNotifications = { navController.navigate(MediCareRoutes.NOTIFICATIONS) },
                 onOpenLiveChat = { navController.navigate(MediCareRoutes.LIVE_CHAT) },
@@ -484,6 +486,7 @@ private fun MediCareNavHost(
                 },
                 onLocationDetecting = { viewModel.setLocationDetecting(it) },
                 onLocationDetected = { viewModel.onLocationDetected(it) },
+                onManualLocationSaved = { viewModel.saveManualArea(it) },
                 onLocationDetectionFailed = { viewModel.onLocationDetectionFailed(it) },
                 onOpenOpdToken = { aptId -> navController.navigate(MediCareRoutes.opdToken(aptId)) },
                 onOpenOpdQueue = { aptId -> navController.navigate(MediCareRoutes.opdQueue(aptId)) },
@@ -660,6 +663,9 @@ private fun MediCareNavHost(
                     onOpenDrawer = onOpenDrawer,
                     onViewPrescription = { id -> navController.navigate(MediCareRoutes.prescriptionDetails(id)) },
                     onViewLabReport = { id -> navController.navigate(MediCareRoutes.labReportDetails(id)) },
+                    onUploadPrescriptionImage = { title, docName, notes, imagePath ->
+                        viewModel.uploadPatientPrescriptionImage(title, docName, notes, imagePath)
+                    },
                     onActionFeedback = { viewModel.showMessage(it) }
                 )
             }
@@ -672,6 +678,9 @@ private fun MediCareNavHost(
             PrescriptionDetailsScreen(
                 prescription = rx,
                 onBack = { navController.popBackStack() },
+                onAttachPrescriptionImage = { imagePath ->
+                    viewModel.attachImageToPrescription(rx.id, imagePath)
+                },
                 onActionFeedback = { viewModel.showMessage(it) }
             )
         }

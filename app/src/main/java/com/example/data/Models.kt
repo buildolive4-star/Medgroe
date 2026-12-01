@@ -128,7 +128,9 @@ data class Prescription(
     val medicines: List<MedicineItem>,
     val labRecommendations: List<String>,
     val followUpDate: String,
-    val advice: String
+    val advice: String,
+    val imagePath: String = "",
+    val uploadedBy: String = ""
 )
 
 data class LabParameter(

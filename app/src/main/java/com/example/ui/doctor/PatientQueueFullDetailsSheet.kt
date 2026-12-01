@@ -23,50 +23,45 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.*
-import com.example.data.firebase.HospitalFeatureConfig
 import com.example.ui.components.KeyValueRow
 import com.example.ui.components.MediCareCard
-import com.example.ui.components.PatientAlertActionRow
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.*
-import com.example.util.PatientAlertDispatcher
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 
 /**
  * Full-information clinical sheet shown immediately when a Doctor clicks ANY patient
- * in the OPD Queue or Doctor Dashboard Live Queue.
+ * in the OPD Queue or Doctor Dashboard Live Queue:
+ * Patient Details, Vitals, Previous Medical History, E-Prescription, and Follow-up Date.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PatientQueueFullDetailsSheet(
     patient: DoctorOpdItem,
     doctorName: String,
-    featureConfig: HospitalFeatureConfig,
     pastConsultations: List<ConsultationRecord>,
+    pastPrescriptions: List<DoctorPrescriptionRecord> = emptyList(),
     patientLabs: List<LabOrderItem>,
     onDismiss: () -> Unit,
     onCallPatient: () -> Unit,
     onStartConsult: () -> Unit,
     onOpenPrescription: () -> Unit,
+    onOpenHistory: () -> Unit = {},
+    onUpdateFollowUpDate: (String) -> Unit = {},
     onMarkCompleted: () -> Unit,
     onToast: (String) -> Unit
 ) {
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val hasAllergy = patient.allergies.isNotBlank() && !patient.allergies.equals("None", ignoreCase = true)
-
-    val tokenAlertText = PatientAlertDispatcher.buildQueueCallMessage(
-        patientName = patient.patientName,
-        tokenNumber = patient.tokenNumber,
-        doctorName = doctorName,
-        roomOrClinic = patient.clinicName.ifBlank { patient.department }
-    )
-    val followUpAlertText = PatientAlertDispatcher.buildFollowUpReminderMessage(
-        patientName = patient.patientName,
-        doctorName = doctorName,
-        followUpDate = patient.followUpDate.ifBlank { "next week" },
-        clinicOrHospital = patient.clinicName.ifBlank { "MediCare Hospital" },
-        notes = patient.reason
-    )
+    var followUpDraft by remember(patient.appointmentId, patient.followUpDate) {
+        mutableStateOf(patient.followUpDate.ifBlank { "+7 Days" })
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -106,13 +101,11 @@ fun PatientQueueFullDetailsSheet(
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = patient.patientName,
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
+                        Text(
+                            text = patient.patientName,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
                         Text(
                             text = "${patient.patientId} • ${patient.age} yrs • ${patient.gender} • Blood ${patient.bloodGroup}",
                             style = MaterialTheme.typography.bodySmall,
@@ -212,12 +205,12 @@ fun PatientQueueFullDetailsSheet(
                 }
             }
 
-            // 4. Complete Visit, Chronic Conditions & Medication Info
+            // 4. Patient Details & Visit Summary
             MediCareCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp)) {
-                Text("Complete Visit & Clinical Profile", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text("Patient Details & Visit Info", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 Spacer(modifier = Modifier.height(8.dp))
                 KeyValueRow("Chief Complaint", patient.reason, boldValue = true)
-                KeyValueRow("Appointment ID", patient.appointmentId)
+                KeyValueRow("Doctor", doctorName)
                 KeyValueRow("Clinic / OPD Room", patient.clinicName)
                 KeyValueRow("Scheduled Slot", "${patient.date} • ${patient.timeSlot}")
                 KeyValueRow("Visit Type", "${patient.consultationType} • Wait: ${patient.waitingMins} mins")
@@ -225,14 +218,30 @@ fun PatientQueueFullDetailsSheet(
                 KeyValueRow("Chronic Conditions", patient.chronicConditions)
                 KeyValueRow("Current Medications", patient.currentMedications)
                 KeyValueRow("Last Visit", patient.lastVisitDate)
-                KeyValueRow("Next Follow-Up", patient.followUpDate, valueColor = MediTeal, boldValue = true)
             }
 
-            // 5. Past Consultations & Lab Summaries (if any)
-            if (pastConsultations.isNotEmpty() || patientLabs.isNotEmpty()) {
-                MediCareCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp)) {
-                    Text("Recent Clinical History & Labs", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    Spacer(modifier = Modifier.height(8.dp))
+            // 5. Previous Medical History, Prescriptions & Labs
+            MediCareCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Previous Medical History", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    StatusPill(
+                        text = "${pastConsultations.size + pastPrescriptions.size} records",
+                        containerColor = DocSurfaceTint,
+                        contentColor = DocSapphireDeep
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                if (pastConsultations.isEmpty() && pastPrescriptions.isEmpty() && patientLabs.isEmpty()) {
+                    Text(
+                        text = "Chronic notes: ${patient.chronicConditions}. Last visit: ${patient.lastVisitDate}.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
                     pastConsultations.take(2).forEach { rec ->
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
@@ -244,6 +253,24 @@ fun PatientQueueFullDetailsSheet(
                             Column(modifier = Modifier.padding(10.dp)) {
                                 Text("${rec.date} • ${rec.primaryDiagnosis}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                                 Text(rec.treatmentPlan, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    pastPrescriptions.take(2).forEach { rx ->
+                        Surface(
+                            color = MediTealSoft.copy(alpha = 0.7f),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 6.dp)
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Text("Rx ${rx.date} • ${rx.diagnosis}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MediTealDark)
+                                Text(
+                                    text = rx.medicines.joinToString(", ") { "${it.name} (${it.duration})" },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
                     }
@@ -262,61 +289,65 @@ fun PatientQueueFullDetailsSheet(
                         }
                     }
                 }
+                Spacer(modifier = Modifier.height(6.dp))
+                OutlinedButton(
+                    onClick = {
+                        onDismiss()
+                        onOpenHistory()
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("sheet_view_history_btn")
+                ) {
+                    Icon(Icons.Outlined.History, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("View Full Medical History", fontWeight = FontWeight.SemiBold)
+                }
             }
 
-            // 6. Admin-Controlled WhatsApp & SMS Alerts (Token Call + Follow-Up Reminder)
+            // 6. Follow-up Date Management
             MediCareCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Send Token & Follow-Up Alerts", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    val badgeText = when {
-                        featureConfig.alertWhatsAppEnabled && featureConfig.alertSmsEnabled -> "WhatsApp + SMS"
-                        featureConfig.alertWhatsAppEnabled -> "WhatsApp"
-                        featureConfig.alertSmsEnabled -> "SMS Only"
-                        else -> "Paused"
-                    }
+                    Text("Next Follow-up Date", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     StatusPill(
-                        text = badgeText,
-                        containerColor = if (featureConfig.alertWhatsAppEnabled || featureConfig.alertSmsEnabled) MediTealSoft else MediWarningBg,
-                        contentColor = if (featureConfig.alertWhatsAppEnabled || featureConfig.alertSmsEnabled) MediTealDark else MediWarning
+                        text = patient.followUpDate.ifBlank { "Not Set" },
+                        containerColor = MediTealSoft,
+                        contentColor = MediTealDark
                     )
                 }
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    "Channels are live-controlled by Hospital Admin. Tap below to send token alert or follow-up reminder.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                Spacer(modifier = Modifier.height(8.dp))
+                val quickFollowUps = listOf("After 3 Days", "After 7 Days", "After 15 Days", "After 1 Month")
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(quickFollowUps) { preset ->
+                        FilterChip(
+                            selected = followUpDraft.equals(preset, ignoreCase = true),
+                            onClick = { followUpDraft = preset },
+                            label = { Text(preset, style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = followUpDraft,
+                    onValueChange = { followUpDraft = it },
+                    label = { Text("Follow-up Date / Schedule") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("sheet_followup_input")
                 )
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Text("OPD Token / Call Alert", style = MaterialTheme.typography.labelMedium, color = MediTealDark, fontWeight = FontWeight.SemiBold)
-                Spacer(modifier = Modifier.height(6.dp))
-                PatientAlertActionRow(
-                    featureConfig = featureConfig,
-                    recipientPhone = patient.phone,
-                    messageText = tokenAlertText,
-                    whatsAppLabel = "WhatsApp Token",
-                    smsLabel = "SMS Token",
-                    tagPrefix = "sheet_token",
-                    onFeedback = onToast
-                )
-
-                if (featureConfig.autoSendFollowUpReminders && (featureConfig.alertWhatsAppEnabled || featureConfig.alertSmsEnabled)) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text("Follow-Up Reminder (${patient.followUpDate})", style = MaterialTheme.typography.labelMedium, color = DocSapphireMid, fontWeight = FontWeight.SemiBold)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    PatientAlertActionRow(
-                        featureConfig = featureConfig,
-                        recipientPhone = patient.phone,
-                        messageText = followUpAlertText,
-                        whatsAppLabel = "WhatsApp Follow-Up",
-                        smsLabel = "SMS Follow-Up",
-                        tagPrefix = "sheet_followup",
-                        onFeedback = onToast
-                    )
+                Spacer(modifier = Modifier.height(8.dp))
+                Button(
+                    onClick = { onUpdateFollowUpDate(followUpDraft) },
+                    colors = ButtonDefaults.buttonColors(containerColor = DocEmeraldHero),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth().height(44.dp).testTag("sheet_save_followup_btn")
+                ) {
+                    Icon(Icons.Filled.EventRepeat, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Save Follow-up Date", fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -335,7 +366,7 @@ fun PatientQueueFullDetailsSheet(
                 ) {
                     Icon(Icons.Filled.Campaign, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Call Token", style = MaterialTheme.typography.labelMedium)
+                    Text("Call Next", style = MaterialTheme.typography.labelMedium)
                 }
                 Button(
                     onClick = {
@@ -348,7 +379,7 @@ fun PatientQueueFullDetailsSheet(
                 ) {
                     Icon(Icons.Filled.MedicalInformation, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Start EMR Consult", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Text("Consult EMR", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -362,11 +393,11 @@ fun PatientQueueFullDetailsSheet(
                         onOpenPrescription()
                     },
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f).height(46.dp)
+                    modifier = Modifier.weight(1f).height(46.dp).testTag("sheet_write_erx_btn")
                 ) {
                     Icon(Icons.Outlined.EditNote, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Write E-Rx")
+                    Text("Prescription")
                 }
                 FilledTonalButton(
                     onClick = {

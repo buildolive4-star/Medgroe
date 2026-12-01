@@ -86,6 +86,8 @@ fun AdminLoginScreen(
 @Composable
 fun AdminDashboardScreen(
     uiState: HmsSuiteUiState,
+    showSwitchPortal: Boolean = false,
+    onSwitchPortal: () -> Unit = {},
     onOpenDrawer: (() -> Unit)?,
     onNavigate: (String) -> Unit
 ) {
@@ -108,7 +110,7 @@ fun AdminDashboardScreen(
                     }
                     Column {
                         Text(
-                            text = if (uiState.isMainAdmin) "Main Super Admin" else "Co-Admin: ${uiState.activeCoAdminName ?: "ERP"}",
+                            text = if (uiState.isMainAdmin) "Main Super Admin" else if (uiState.activeCoAdminName != null) "Co-Admin: ${uiState.activeCoAdminName}" else "Hospital Admin ERP",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold
                         )
@@ -116,6 +118,11 @@ fun AdminDashboardScreen(
                     }
                 }
                 Row {
+                    if (showSwitchPortal) {
+                        IconButton(onClick = onSwitchPortal, modifier = Modifier.testTag("admin_header_switch_portal_btn")) {
+                            Icon(Icons.Filled.SwapHoriz, contentDescription = "Switch Hospital Portal", tint = AdminRoyalDeep)
+                        }
+                    }
                     IconButton(onClick = { onNavigate(AdminRoutes.CHAT) }) { Icon(Icons.Outlined.Forum, contentDescription = "Hospital Live Chat", tint = MediTeal) }
                     IconButton(onClick = { onNavigate(AdminRoutes.NOTIFICATIONS) }) { Icon(Icons.Outlined.Notifications, contentDescription = "Notifications") }
                 }

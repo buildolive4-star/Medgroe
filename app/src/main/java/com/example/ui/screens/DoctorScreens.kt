@@ -52,14 +52,32 @@ fun DoctorSearchScreen(
         )
     }
 
-    val filteredDoctors = remember(uiState.doctors, searchQuery, selectedDepartment, availableTodayOnly, sortOption) {
-        SmartSearchEngine.filterDoctors(
+    val filteredDoctors = remember(uiState.doctors, searchQuery, selectedDepartment, availableTodayOnly, sortOption, uiState.detectedLocation) {
+        val base = SmartSearchEngine.filterDoctors(
             doctors = uiState.doctors,
             query = searchQuery,
             selectedDepartment = selectedDepartment,
             availableTodayOnly = availableTodayOnly,
             sortOption = sortOption
         )
+        val loc = uiState.detectedLocation
+        if (sortOption == "Default" && loc != null) {
+            val tokens = listOf(loc.subLocality, loc.city, loc.postalCode)
+                .map { it.trim().lowercase() }
+                .filter { it.length >= 3 }
+            base.sortedWith(
+                compareByDescending<Doctor> { doc ->
+                    val haystack = "${doc.locality} ${doc.clinicName} ${doc.hospitalName}".lowercase()
+                    tokens.any { haystack.contains(it) }
+                }.thenBy { doc ->
+                    if (doc.latitude != 0.0 || doc.longitude != 0.0) {
+                        com.example.util.LocationAddressHelper.distanceKm(loc.latitude, loc.longitude, doc.latitude, doc.longitude)
+                    } else 999.0
+                }
+            )
+        } else {
+            base
+        }
     }
 
     Scaffold(
@@ -94,7 +112,7 @@ fun DoctorSearchScreen(
                                 Icon(Icons.Filled.MyLocation, contentDescription = null, tint = MediTeal, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Showing doctors near ${uiState.detectedLocation.shortLocalityLabel}",
+                                    text = "Nearby & suggested doctors for ${uiState.detectedLocation.shortLocalityLabel}",
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MediTealDark,
                                     fontWeight = FontWeight.SemiBold

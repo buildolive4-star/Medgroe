@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -37,7 +38,10 @@ import com.example.R
 import com.example.data.*
 import com.example.ui.components.*
 import com.example.ui.theme.*
+import com.example.util.PrescriptionPdfHelper
+import com.example.util.SavedPdfResult
 import com.example.viewmodel.HmsSuiteUiState
+import kotlinx.coroutines.launch
 import kotlin.random.Random
 
 // Page 1: Doctor Login
@@ -247,6 +251,8 @@ fun DoctorProfileSetupScreen(
 @Composable
 fun DoctorDashboardScreen(
     uiState: HmsSuiteUiState,
+    showSwitchPortal: Boolean = false,
+    onSwitchPortal: () -> Unit = {},
     onOpenDrawer: (() -> Unit)?,
     onNavigate: (String) -> Unit,
     onStartNextConsultation: () -> Unit,
@@ -255,12 +261,28 @@ fun DoctorDashboardScreen(
     onOpenIpdPatient: (String) -> Unit,
     onCallPatient: (String) -> Unit = {},
     onMarkCompleted: (String) -> Unit = {},
+    onAddWalkInPatient: (
+        patientName: String,
+        age: Int,
+        gender: String,
+        mobile: String,
+        bloodGroup: String,
+        reason: String,
+        allergies: String,
+        followUpDate: String,
+        lastBp: String,
+        lastTemp: String
+    ) -> Unit = { _, _, _, _, _, _, _, _, _, _ -> },
+    onOpenHistoryFor: (String) -> Unit = { onNavigate(DoctorRoutes.PATIENT_HISTORY) },
+    onOpenPrescriptionFor: (DoctorOpdItem) -> Unit = { onNavigate(DoctorRoutes.E_PRESCRIPTION) },
+    onUpdateFollowUpDate: (String, String) -> Unit = { _, _ -> },
     onToast: (String) -> Unit = {}
 ) {
     val doc = uiState.doctorProfile
     val cfg = uiState.featureConfig
     val isSuper = uiState.isMainAdmin
     var inspectedPatient by remember { mutableStateOf<DoctorOpdItem?>(null) }
+    var showAddWalkInSheet by remember { mutableStateOf(false) }
     val todayOpd = uiState.opdQueue.filter { it.isToday }
     val waiting = todayOpd.count { it.status == QueueStatus.WAITING || it.status == QueueStatus.CALLED }
     val completed = todayOpd.count { it.status == QueueStatus.COMPLETED }
@@ -338,6 +360,14 @@ fun DoctorDashboardScreen(
                             }
                         }
                         Row {
+                            if (showSwitchPortal) {
+                                IconButton(
+                                    onClick = onSwitchPortal,
+                                    modifier = Modifier.testTag("doctor_header_switch_portal_btn")
+                                ) {
+                                    Icon(Icons.Filled.SwapHoriz, contentDescription = "Switch Hospital Portal", tint = Color.White)
+                                }
+                            }
                             if (cfg.liveChatEnabled || isSuper) {
                                 IconButton(
                                     onClick = { onNavigate(DoctorRoutes.CHAT) },
@@ -525,10 +555,33 @@ fun DoctorDashboardScreen(
             }
         }
 
-        // UPFRONT Today's Live OPD Queue (Tap any patient for ALL details + WhatsApp/SMS Alerts)
+        // UPFRONT Today's Live OPD Queue (Tap any patient for Details, Prescription, Medical History & Follow-up)
         item {
-            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                SectionHeader("Live OPD Queue — Tap Patient for Full Info", "Full Queue", { onNavigate(DoctorRoutes.OPD_QUEUE) })
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Live OPD Queue", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Tap patient for details, Rx, history & follow-up", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FilledTonalButton(
+                        onClick = { showAddWalkInSheet = true },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(36.dp).testTag("dashboard_add_patient_btn")
+                    ) {
+                        Icon(Icons.Filled.PersonAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Add", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    }
+                    TextButton(onClick = { onNavigate(DoctorRoutes.OPD_QUEUE) }) {
+                        Text("Queue")
+                    }
+                }
             }
         }
         items(todayOpd.take(4), key = { it.appointmentId }) { apt ->
@@ -548,9 +601,12 @@ fun DoctorDashboardScreen(
                     }
                     QueueStatusBadge(apt.status)
                 }
-                if (hasAllergy) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    StatusPill("Allergy: ${apt.allergies}", MediDangerBg, MediDanger)
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (hasAllergy) {
+                        StatusPill("Allergy: ${apt.allergies}", MediDangerBg, MediDanger)
+                    }
+                    StatusPill("Follow-up: ${apt.followUpDate.ifBlank { "Set Date" }}", MediTealSoft, MediTealDark)
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -563,7 +619,7 @@ fun DoctorDashboardScreen(
                     OutlinedButton(
                         onClick = { inspectedPatient = apt },
                         shape = RoundedCornerShape(10.dp)
-                    ) { Text("Full Info & Alert") }
+                    ) { Text("Patient Details") }
                 }
             }
         }
@@ -668,18 +724,34 @@ fun DoctorDashboardScreen(
     }
 
     inspectedPatient?.let { patient ->
+        val latestPatient = uiState.opdQueue.find { it.appointmentId == patient.appointmentId } ?: patient
         PatientQueueFullDetailsSheet(
-            patient = patient,
+            patient = latestPatient,
             doctorName = doc.fullName,
-            featureConfig = cfg,
-            pastConsultations = uiState.consultations.filter { it.patientId == patient.patientId || it.patientName.equals(patient.patientName, ignoreCase = true) },
-            patientLabs = uiState.labOrders.filter { it.patientId == patient.patientId || it.patientName.equals(patient.patientName, ignoreCase = true) },
+            pastConsultations = uiState.consultations.filter { it.patientId == latestPatient.patientId || it.patientName.equals(latestPatient.patientName, ignoreCase = true) },
+            pastPrescriptions = uiState.doctorPrescriptions.filter { it.patientId == latestPatient.patientId || it.patientName.equals(latestPatient.patientName, ignoreCase = true) },
+            patientLabs = uiState.labOrders.filter { it.patientId == latestPatient.patientId || it.patientName.equals(latestPatient.patientName, ignoreCase = true) },
             onDismiss = { inspectedPatient = null },
-            onCallPatient = { onCallPatient(patient.appointmentId) },
-            onStartConsult = { onStartConsultationFor(patient.appointmentId) },
-            onOpenPrescription = { onNavigate(DoctorRoutes.E_PRESCRIPTION) },
-            onMarkCompleted = { onMarkCompleted(patient.appointmentId) },
+            onCallPatient = { onCallPatient(latestPatient.appointmentId) },
+            onStartConsult = { onStartConsultationFor(latestPatient.appointmentId) },
+            onOpenPrescription = { onOpenPrescriptionFor(latestPatient) },
+            onOpenHistory = { onOpenHistoryFor(latestPatient.patientName) },
+            onUpdateFollowUpDate = { newDate ->
+                onUpdateFollowUpDate(latestPatient.appointmentId, newDate)
+                inspectedPatient = latestPatient.copy(followUpDate = newDate)
+            },
+            onMarkCompleted = { onMarkCompleted(latestPatient.appointmentId) },
             onToast = onToast
+        )
+    }
+
+    if (showAddWalkInSheet) {
+        AddWalkInPatientSheet(
+            onDismiss = { showAddWalkInSheet = false },
+            onAddPatient = { name, age, gender, mobile, bloodGroup, reason, allergies, followUp, bp, temp ->
+                onAddWalkInPatient(name, age, gender, mobile, bloodGroup, reason, allergies, followUp, bp, temp)
+                showAddWalkInSheet = false
+            }
         )
     }
 }
@@ -818,35 +890,73 @@ fun DoctorAppointmentDetailsScreen(
     }
 }
 
-// Page 7: OPD Patient Queue (Tap ANY Patient Card -> Full Clinical Details + WhatsApp/SMS Alerts)
+// Page 7: OPD Patient Queue (Tap ANY Patient -> Details, Rx, History, Follow-up Date + On-The-Fly Add Patient)
 @Composable
 fun DoctorOpdQueueScreen(
     uiState: HmsSuiteUiState,
+    showSwitchPortal: Boolean = false,
+    onSwitchPortal: () -> Unit = {},
     onOpenDrawer: (() -> Unit)?,
     onCallPatient: (String) -> Unit,
     onStartConsult: (String) -> Unit,
     onSkipPatient: (String) -> Unit,
     onMarkCompleted: (String) -> Unit,
     onOpenPrescription: () -> Unit = {},
+    onOpenPrescriptionFor: (DoctorOpdItem) -> Unit = { onOpenPrescription() },
+    onOpenHistory: (String) -> Unit = {},
+    onUpdateFollowUpDate: (String, String) -> Unit = { _, _ -> },
+    onAddWalkInPatient: (
+        patientName: String,
+        age: Int,
+        gender: String,
+        mobile: String,
+        bloodGroup: String,
+        reason: String,
+        allergies: String,
+        followUpDate: String,
+        lastBp: String,
+        lastTemp: String
+    ) -> Unit = { _, _, _, _, _, _, _, _, _, _ -> },
     onToast: (String) -> Unit = {}
 ) {
     val today = uiState.opdQueue.filter { it.isToday }
-    val cfg = uiState.featureConfig
     var inspectedPatient by remember { mutableStateOf<DoctorOpdItem?>(null) }
-
-    val channelStatus = when {
-        cfg.alertWhatsAppEnabled && cfg.alertSmsEnabled -> "WhatsApp + SMS Alerts Active"
-        cfg.alertWhatsAppEnabled -> "WhatsApp Alerts Active"
-        cfg.alertSmsEnabled -> "SMS Alerts Active"
-        else -> "WhatsApp & SMS Paused by Admin"
-    }
+    var showAddPatientSheet by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
             MediCareTopBar(
                 title = "Live OPD Patient Queue",
-                subtitle = "${today.count { it.status == QueueStatus.WAITING }} waiting • Tap patient for full info",
-                onMenuClick = onOpenDrawer
+                subtitle = "${today.count { it.status == QueueStatus.WAITING }} waiting • Tap patient for details & Rx",
+                onMenuClick = onOpenDrawer,
+                actions = {
+                    if (showSwitchPortal) {
+                        IconButton(
+                            onClick = onSwitchPortal,
+                            modifier = Modifier.testTag("doctor_queue_switch_portal_btn")
+                        ) {
+                            Icon(Icons.Filled.SwapHoriz, contentDescription = "Switch Hospital Portal", tint = MediTealDark)
+                        }
+                    }
+                    TextButton(
+                        onClick = { showAddPatientSheet = true },
+                        modifier = Modifier.testTag("doctor_queue_add_patient_top_btn")
+                    ) {
+                        Icon(Icons.Filled.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Add Patient", fontWeight = FontWeight.Bold)
+                    }
+                }
+            )
+        },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = { showAddPatientSheet = true },
+                containerColor = DocSapphireDeep,
+                contentColor = Color.White,
+                icon = { Icon(Icons.Filled.PersonAdd, contentDescription = null) },
+                text = { Text("Add Patient", fontWeight = FontWeight.Bold) },
+                modifier = Modifier.testTag("doctor_add_patient_fab")
             )
         }
     ) { padding ->
@@ -855,46 +965,9 @@ fun DoctorOpdQueueScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .background(MaterialTheme.colorScheme.background),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 88.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item {
-                Surface(
-                    color = if (cfg.alertWhatsAppEnabled || cfg.alertSmsEnabled) MediTealSoft else MediWarningBg,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth().testTag("doctor_queue_alert_channel_banner")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                            Icon(
-                                imageVector = if (cfg.alertWhatsAppEnabled || cfg.alertSmsEnabled) Icons.Filled.NotificationsActive else Icons.Filled.NotificationsOff,
-                                contentDescription = null,
-                                tint = if (cfg.alertWhatsAppEnabled || cfg.alertSmsEnabled) MediTealDark else MediWarning,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column {
-                                Text(
-                                    text = channelStatus,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (cfg.alertWhatsAppEnabled || cfg.alertSmsEnabled) MediTealDark else MediNavy,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "Click any patient card to view complete vitals, allergies, meds & send token/follow-up alerts",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
             items(today, key = { it.appointmentId }) { q ->
                 val hasAllergy = q.allergies.isNotBlank() && !q.allergies.equals("None", ignoreCase = true)
                 MediCareCard(
@@ -938,23 +1011,25 @@ fun DoctorOpdQueueScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (hasAllergy) {
-                            StatusPill("Allergy: ${q.allergies}", MediDangerBg, MediDanger)
-                        } else {
-                            StatusPill(q.paymentStatus, MediSuccessBg, MediSuccess)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (hasAllergy) {
+                                StatusPill("Allergy: ${q.allergies}", MediDangerBg, MediDanger)
+                            } else {
+                                StatusPill("Follow-up: ${q.followUpDate.ifBlank { "Set Date" }}", MediTealSoft, MediTealDark)
+                            }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Outlined.Info, contentDescription = null, tint = MediTeal, modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Tap for full details", style = MaterialTheme.typography.labelSmall, color = MediTeal, fontWeight = FontWeight.SemiBold)
+                            Text("Details, Rx & History", style = MaterialTheme.typography.labelSmall, color = MediTeal, fontWeight = FontWeight.SemiBold)
                         }
                     }
                     Spacer(modifier = Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedButton(onClick = { onCallPatient(q.appointmentId) }, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Call", style = MaterialTheme.typography.labelSmall) }
-                        Button(onClick = { onStartConsult(q.appointmentId) }, contentPadding = PaddingValues(horizontal = 10.dp), modifier = Modifier.weight(1f)) { Text("Start Consult", style = MaterialTheme.typography.labelSmall) }
-                        OutlinedButton(onClick = { onSkipPatient(q.appointmentId) }, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Skip", style = MaterialTheme.typography.labelSmall) }
-                        OutlinedButton(onClick = { onMarkCompleted(q.appointmentId) }, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Done", style = MaterialTheme.typography.labelSmall) }
+                        OutlinedButton(onClick = { onOpenHistory(q.patientName) }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("History", style = MaterialTheme.typography.labelSmall) }
+                        OutlinedButton(onClick = { onOpenPrescriptionFor(q) }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("E-Rx", style = MaterialTheme.typography.labelSmall) }
+                        Button(onClick = { onStartConsult(q.appointmentId) }, contentPadding = PaddingValues(horizontal = 10.dp), modifier = Modifier.weight(1f)) { Text("Consult", style = MaterialTheme.typography.labelSmall) }
+                        OutlinedButton(onClick = { onMarkCompleted(q.appointmentId) }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Done", style = MaterialTheme.typography.labelSmall) }
                     }
                 }
             }
@@ -962,19 +1037,193 @@ fun DoctorOpdQueueScreen(
     }
 
     inspectedPatient?.let { patient ->
+        val latestPatient = uiState.opdQueue.find { it.appointmentId == patient.appointmentId } ?: patient
         PatientQueueFullDetailsSheet(
-            patient = patient,
+            patient = latestPatient,
             doctorName = uiState.doctorProfile.fullName,
-            featureConfig = cfg,
-            pastConsultations = uiState.consultations.filter { it.patientId == patient.patientId || it.patientName.equals(patient.patientName, ignoreCase = true) },
-            patientLabs = uiState.labOrders.filter { it.patientId == patient.patientId || it.patientName.equals(patient.patientName, ignoreCase = true) },
+            pastConsultations = uiState.consultations.filter { it.patientId == latestPatient.patientId || it.patientName.equals(latestPatient.patientName, ignoreCase = true) },
+            pastPrescriptions = uiState.doctorPrescriptions.filter { it.patientId == latestPatient.patientId || it.patientName.equals(latestPatient.patientName, ignoreCase = true) },
+            patientLabs = uiState.labOrders.filter { it.patientId == latestPatient.patientId || it.patientName.equals(latestPatient.patientName, ignoreCase = true) },
             onDismiss = { inspectedPatient = null },
-            onCallPatient = { onCallPatient(patient.appointmentId) },
-            onStartConsult = { onStartConsult(patient.appointmentId) },
-            onOpenPrescription = onOpenPrescription,
-            onMarkCompleted = { onMarkCompleted(patient.appointmentId) },
+            onCallPatient = { onCallPatient(latestPatient.appointmentId) },
+            onStartConsult = { onStartConsult(latestPatient.appointmentId) },
+            onOpenPrescription = { onOpenPrescriptionFor(latestPatient) },
+            onOpenHistory = { onOpenHistory(latestPatient.patientName) },
+            onUpdateFollowUpDate = { newDate ->
+                onUpdateFollowUpDate(latestPatient.appointmentId, newDate)
+                inspectedPatient = latestPatient.copy(followUpDate = newDate)
+            },
+            onMarkCompleted = { onMarkCompleted(latestPatient.appointmentId) },
             onToast = onToast
         )
+    }
+
+    if (showAddPatientSheet) {
+        AddWalkInPatientSheet(
+            onDismiss = { showAddPatientSheet = false },
+            onAddPatient = { name, age, gender, mobile, bloodGroup, reason, allergies, followUp, bp, temp ->
+                onAddWalkInPatient(name, age, gender, mobile, bloodGroup, reason, allergies, followUp, bp, temp)
+                showAddPatientSheet = false
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AddWalkInPatientSheet(
+    onDismiss: () -> Unit,
+    onAddPatient: (
+        patientName: String,
+        age: Int,
+        gender: String,
+        mobile: String,
+        bloodGroup: String,
+        reason: String,
+        allergies: String,
+        followUpDate: String,
+        lastBp: String,
+        lastTemp: String
+    ) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var name by remember { mutableStateOf("") }
+    var ageText by remember { mutableStateOf("32") }
+    var gender by remember { mutableStateOf("Male") }
+    var mobile by remember { mutableStateOf("") }
+    var bloodGroup by remember { mutableStateOf("O+") }
+    var reason by remember { mutableStateOf("") }
+    var allergies by remember { mutableStateOf("None") }
+    var followUpDate by remember { mutableStateOf("After 7 Days") }
+    var bp by remember { mutableStateOf("120/80 mmHg") }
+    var temp by remember { mutableStateOf("98.4°F") }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.background,
+        dragHandle = { BottomSheetDefaults.DragHandle() },
+        modifier = Modifier.testTag("add_walkin_patient_sheet")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text("Add Walk-In Patient to Queue", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = DocSapphireDeep)
+            Text("Patient gets an instant OPD token and appears immediately in Queue, Details, E-Rx & History.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it; errorMsg = null },
+                label = { Text("Patient Full Name *") },
+                placeholder = { Text("e.g., Suresh Patil") },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().testTag("walkin_patient_name_input")
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = ageText,
+                    onValueChange = { ageText = it.filter { ch -> ch.isDigit() }.take(3) },
+                    label = { Text("Age") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(0.9f)
+                )
+                OutlinedTextField(
+                    value = mobile,
+                    onValueChange = { mobile = it },
+                    label = { Text("Mobile") },
+                    placeholder = { Text("+91 98...") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1.4f)
+                )
+            }
+            Text("Gender", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Male", "Female", "Other").forEach { g ->
+                    FilterChip(selected = gender == g, onClick = { gender = g }, label = { Text(g) })
+                }
+            }
+            Text("Blood Group", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(listOf("O+", "A+", "B+", "AB+", "O-", "A-", "B-")) { bg ->
+                    FilterChip(selected = bloodGroup == bg, onClick = { bloodGroup = bg }, label = { Text(bg) })
+                }
+            }
+            OutlinedTextField(
+                value = reason,
+                onValueChange = { reason = it; errorMsg = null },
+                label = { Text("Chief Complaint / Symptoms *") },
+                placeholder = { Text("e.g., Fever & cough since 2 days") },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().testTag("walkin_patient_reason_input")
+            )
+            OutlinedTextField(
+                value = allergies,
+                onValueChange = { allergies = it },
+                label = { Text("Known Allergies") },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = bp, onValueChange = { bp = it }, label = { Text("BP") }, singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f))
+                OutlinedTextField(value = temp, onValueChange = { temp = it }, label = { Text("Temp") }, singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f))
+            }
+            Text("Follow-up Date", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(listOf("After 3 Days", "After 7 Days", "After 15 Days", "After 1 Month")) { f ->
+                    FilterChip(selected = followUpDate == f, onClick = { followUpDate = f }, label = { Text(f, style = MaterialTheme.typography.labelSmall) })
+                }
+            }
+            OutlinedTextField(
+                value = followUpDate,
+                onValueChange = { followUpDate = it },
+                label = { Text("Follow-up Schedule") },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (errorMsg != null) {
+                Text(errorMsg!!, color = MediDanger, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+            }
+            Button(
+                onClick = {
+                    if (name.isBlank()) {
+                        errorMsg = "Please enter patient's full name"
+                    } else {
+                        onAddPatient(
+                            name,
+                            ageText.toIntOrNull() ?: 32,
+                            gender,
+                            mobile,
+                            bloodGroup,
+                            reason.ifBlank { "OPD Consultation" },
+                            allergies,
+                            followUpDate,
+                            bp,
+                            temp
+                        )
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = DocSapphireDeep),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().height(50.dp).testTag("walkin_patient_submit_btn")
+            ) {
+                Icon(Icons.Filled.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Add Patient & Issue Token", fontWeight = FontWeight.Bold)
+            }
+        }
     }
 }
 
@@ -1094,43 +1343,116 @@ fun DoctorConsultationEmrScreen(
     }
 }
 
-// Page 9: Patient Medical History
+// Page 9: Previous Medical History (Dynamic Patient Selector + Consultations + Past E-Rx + Labs)
 @Composable
 fun DoctorPatientHistoryScreen(
     uiState: HmsSuiteUiState,
+    initialPatientName: String? = null,
     onBack: () -> Unit
 ) {
-    Scaffold(topBar = { MediCareTopBar("Patient Medical History", "Chronological EMR Timeline", onBack = onBack) }) { padding ->
+    val patientNames = remember(uiState.opdQueue, uiState.consultations, uiState.doctorPrescriptions) {
+        (uiState.opdQueue.map { it.patientName } +
+            uiState.consultations.map { it.patientName } +
+            uiState.doctorPrescriptions.map { it.patientName })
+            .distinct()
+            .ifEmpty { listOf("Rohan Sharma") }
+    }
+    var selectedName by remember(initialPatientName, patientNames) {
+        mutableStateOf(
+            initialPatientName?.takeIf { it in patientNames } ?: patientNames.first()
+        )
+    }
+    val opdMatch = uiState.opdQueue.find { it.patientName.equals(selectedName, ignoreCase = true) }
+    val patientConsultations = uiState.consultations.filter { it.patientName.equals(selectedName, ignoreCase = true) }
+    val patientPrescriptions = uiState.doctorPrescriptions.filter { it.patientName.equals(selectedName, ignoreCase = true) }
+    val patientLabs = uiState.labOrders.filter { it.patientName.equals(selectedName, ignoreCase = true) }
+
+    Scaffold(topBar = { MediCareTopBar("Previous Medical History", selectedName, onBack = onBack) }) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding).background(MaterialTheme.colorScheme.background),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
-                MediCareCard(modifier = Modifier.fillMaxWidth()) {
-                    Text("Rohan Sharma (PAT-MC-2026-4819)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    KeyValueRow("Allergies", "Penicillin (Mild Rash)", valueColor = MediDanger, boldValue = true)
-                    KeyValueRow("Chronic Conditions", "Borderline Dyslipidemia, Mild Vitamin D Insufficiency")
-                    KeyValueRow("Surgical History", "Laparoscopic Appendectomy (Mar 2019)")
-                    KeyValueRow("Family History", "Father: Essential Hypertension (Type 2 managed)")
-                }
-            }
-            item { SectionHeader("Past Consultations & Diagnoses") }
-            items(uiState.consultations, key = { it.id }) { c ->
-                MediCareCard(modifier = Modifier.fillMaxWidth()) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(c.primaryDiagnosis, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        Text(c.date, style = MaterialTheme.typography.labelSmall, color = MediTeal)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(patientNames) { name ->
+                        FilterChip(
+                            selected = selectedName.equals(name, ignoreCase = true),
+                            onClick = { selectedName = name },
+                            label = { Text(name) }
+                        )
                     }
-                    Text("${c.patientName} • BP ${c.bp} • SpO2 ${c.spo2}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Plan: ${c.treatmentPlan}", style = MaterialTheme.typography.bodySmall)
                 }
             }
-            item { SectionHeader("Recent Lab Orders & Results") }
-            items(uiState.labOrders.take(3), key = { it.id }) { lab ->
+            item {
                 MediCareCard(modifier = Modifier.fillMaxWidth()) {
-                    Text("${lab.testName} (${lab.date})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    Text(lab.summary, style = MaterialTheme.typography.bodySmall, color = if (lab.isAbnormal) MediDanger else MediSuccess)
+                    Text(
+                        text = "$selectedName (${opdMatch?.patientId ?: patientConsultations.firstOrNull()?.patientId ?: "PAT-OPD"})",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    KeyValueRow("Allergies", opdMatch?.allergies ?: "Penicillin (Mild Rash)", valueColor = MediDanger, boldValue = true)
+                    KeyValueRow("Chronic Conditions", opdMatch?.chronicConditions ?: "Borderline Dyslipidemia, Routine Follow-up")
+                    KeyValueRow("Current Medications", opdMatch?.currentMedications ?: "Per latest E-Rx")
+                    KeyValueRow("Follow-up Date", opdMatch?.followUpDate ?: patientConsultations.firstOrNull()?.followUpDate ?: "Not Set", valueColor = MediTeal, boldValue = true)
+                }
+            }
+            item { SectionHeader("Past Consultations & Diagnoses (${patientConsultations.size})") }
+            if (patientConsultations.isEmpty()) {
+                item {
+                    MediCareCard(modifier = Modifier.fillMaxWidth()) {
+                        Text("No prior consultations recorded for $selectedName yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            } else {
+                items(patientConsultations, key = { it.id }) { c ->
+                    MediCareCard(modifier = Modifier.fillMaxWidth()) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(c.primaryDiagnosis, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text(c.date, style = MaterialTheme.typography.labelSmall, color = MediTeal)
+                        }
+                        Text("${c.patientName} • BP ${c.bp} • SpO2 ${c.spo2}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Plan: ${c.treatmentPlan}", style = MaterialTheme.typography.bodySmall)
+                        Text("Follow-up: ${c.followUpDate}", style = MaterialTheme.typography.labelSmall, color = MediTealDark, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+            item { SectionHeader("Previous Prescriptions (${patientPrescriptions.size})") }
+            if (patientPrescriptions.isEmpty()) {
+                item {
+                    MediCareCard(modifier = Modifier.fillMaxWidth()) {
+                        Text("No previous E-Prescriptions issued for $selectedName.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            } else {
+                items(patientPrescriptions, key = { it.id }) { rx ->
+                    MediCareCard(modifier = Modifier.fillMaxWidth()) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(rx.diagnosis, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text(rx.date, style = MaterialTheme.typography.labelSmall, color = MediTeal)
+                        }
+                        Text(
+                            text = rx.medicines.joinToString("\n") { "• ${it.name} (${it.dosage}) — ${it.timingNote}, ${it.duration}" },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text("Follow-up: ${rx.followUpDate}", style = MaterialTheme.typography.labelSmall, color = MediTealDark, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+            item { SectionHeader("Lab Orders & Reports (${patientLabs.size})") }
+            if (patientLabs.isEmpty()) {
+                item {
+                    MediCareCard(modifier = Modifier.fillMaxWidth()) {
+                        Text("No recent lab orders found for $selectedName.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            } else {
+                items(patientLabs, key = { it.id }) { lab ->
+                    MediCareCard(modifier = Modifier.fillMaxWidth()) {
+                        Text("${lab.testName} (${lab.date})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(lab.summary, style = MaterialTheme.typography.bodySmall, color = if (lab.isAbnormal) MediDanger else MediSuccess)
+                    }
                 }
             }
         }
@@ -1141,16 +1463,34 @@ fun DoctorPatientHistoryScreen(
 @Composable
 fun DoctorEPrescriptionScreen(
     uiState: HmsSuiteUiState,
+    initialPatientId: String? = null,
     onOpenDrawer: (() -> Unit)?,
     onSaveAndPreview: (DoctorPrescriptionRecord) -> Unit,
     onToast: (String) -> Unit
 ) {
-    var patientName by remember { mutableStateOf("Rohan Sharma") }
-    var diagnosis by remember { mutableStateOf("Controlled Essential Hypertension") }
-    var symptoms by remember { mutableStateOf("Routine OPD cardiac review") }
+    val queuePatients = uiState.opdQueue
+    val preselected = remember(initialPatientId, queuePatients) {
+        queuePatients.find { it.appointmentId == initialPatientId || it.patientId == initialPatientId }
+            ?: queuePatients.firstOrNull()
+    }
+    var selectedPatId by remember(preselected?.patientId) { mutableStateOf(preselected?.patientId ?: "PAT-MC-2026-4819") }
+    var patientName by remember(preselected?.patientName) { mutableStateOf(preselected?.patientName ?: "Rohan Sharma") }
+    var ageGender by remember(preselected) {
+        mutableStateOf(
+            if (preselected != null) "${preselected.age} yrs / ${preselected.gender}" else "32 yrs / Male"
+        )
+    }
+    var diagnosis by remember(preselected?.reason) {
+        mutableStateOf(preselected?.reason?.takeIf { it.isNotBlank() } ?: "Controlled Essential Hypertension")
+    }
+    var symptoms by remember(preselected?.reason) {
+        mutableStateOf(preselected?.reason ?: "Routine OPD cardiac review")
+    }
     var labRec by remember { mutableStateOf("Fasting Lipid Profile, HbA1c") }
-    var advice by remember { mutableStateOf("Brisk walk 30 mins daily, restrict salt < 2g/day.") }
-    var followUp by remember { mutableStateOf("26 Dec 2026") }
+    var advice by remember { mutableStateOf("Hydrate well, take prescribed dose on time, report any new symptoms.") }
+    var followUp by remember(preselected?.followUpDate) {
+        mutableStateOf(preselected?.followUpDate?.takeIf { it.isNotBlank() } ?: "After 7 Days")
+    }
 
     val medicines = remember {
         mutableStateListOf(
@@ -1166,12 +1506,36 @@ fun DoctorEPrescriptionScreen(
     var mMorning by remember { mutableStateOf(true) }
     var mAfternoon by remember { mutableStateOf(false) }
     var mNight by remember { mutableStateOf(true) }
+    var attachedImagePath by remember { mutableStateOf("") }
 
     Scaffold(topBar = { MediCareTopBar("E-Prescription Builder", uiState.doctorProfile.fullName, onMenuClick = onOpenDrawer) }) { padding ->
         Column(
             modifier = Modifier.fillMaxSize().padding(padding).background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (queuePatients.isNotEmpty()) {
+                MediCareCard(modifier = Modifier.fillMaxWidth()) {
+                    Text("Select Patient from Queue", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = DocSapphireDeep)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(queuePatients, key = { it.appointmentId }) { q ->
+                            FilterChip(
+                                selected = selectedPatId == q.patientId,
+                                onClick = {
+                                    selectedPatId = q.patientId
+                                    patientName = q.patientName
+                                    ageGender = "${q.age} yrs / ${q.gender}"
+                                    diagnosis = q.reason
+                                    symptoms = q.reason
+                                    followUp = q.followUpDate.ifBlank { "After 7 Days" }
+                                },
+                                label = { Text("${q.tokenNumber} • ${q.patientName}") }
+                            )
+                        }
+                    }
+                }
+            }
+
             MediCareCard(modifier = Modifier.fillMaxWidth()) {
                 Text("Patient & Diagnosis", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Spacer(modifier = Modifier.height(8.dp))
@@ -1240,23 +1604,47 @@ fun DoctorEPrescriptionScreen(
                 Spacer(modifier = Modifier.height(8.dp))
                 OutlinedTextField(value = advice, onValueChange = { advice = it }, label = { Text("Clinical Advice") }, modifier = Modifier.fillMaxWidth())
                 Spacer(modifier = Modifier.height(8.dp))
+                Text("Follow-up Date", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                Spacer(modifier = Modifier.height(4.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(listOf("After 3 Days", "After 7 Days", "After 15 Days", "After 1 Month")) { preset ->
+                        FilterChip(
+                            selected = followUp.equals(preset, ignoreCase = true),
+                            onClick = { followUp = preset },
+                            label = { Text(preset, style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
                 OutlinedTextField(value = followUp, onValueChange = { followUp = it }, label = { Text("Follow-up Date") }, modifier = Modifier.fillMaxWidth())
             }
+
+            PrescriptionImagePickerCard(
+                title = "Upload Prescription Image (Optional)",
+                subtitle = "Attach handwritten or scanned prescription photo alongside digital E-Rx",
+                currentImagePath = attachedImagePath,
+                testTagPrefix = "doctor_erx_photo",
+                onImageSaved = { attachedImagePath = it },
+                onClearImage = { attachedImagePath = "" },
+                onError = onToast
+            )
 
             Button(
                 onClick = {
                     val rx = DoctorPrescriptionRecord(
                         id = "ERX-2026-${Random.nextInt(810, 999)}",
                         patientName = patientName.ifBlank { "Patient" },
-                        patientId = "PAT-MC-2026-4819",
-                        ageGender = "32 yrs / Male",
-                        date = "26 Nov 2026",
+                        patientId = selectedPatId,
+                        ageGender = ageGender,
+                        date = "Today",
                         diagnosis = diagnosis,
                         symptoms = symptoms,
                         medicines = medicines.toList(),
                         labRecommendations = labRec,
                         advice = advice,
-                        followUpDate = followUp
+                        followUpDate = followUp,
+                        imagePath = attachedImagePath,
+                        uploadedBy = "Doctor (${uiState.doctorProfile.fullName})"
                     )
                     onSaveAndPreview(rx)
                 },
@@ -1267,14 +1655,20 @@ fun DoctorEPrescriptionScreen(
     }
 }
 
-// Page 11: Prescription Preview
+// Page 11: Prescription Preview (Real PDF Download/Open + Image Attachment)
 @Composable
 fun DoctorPrescriptionPreviewScreen(
     rx: DoctorPrescriptionRecord,
     doctor: DoctorAccountProfile,
     onBack: () -> Unit,
+    onAttachImage: (String) -> Unit = {},
     onToast: (String) -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var isGeneratingPdf by remember { mutableStateOf(false) }
+    var activePdfResult by remember { mutableStateOf<SavedPdfResult?>(null) }
+
     Scaffold(topBar = { MediCareTopBar("Prescription Preview", rx.id, onBack = onBack) }) { padding ->
         Column(
             modifier = Modifier.fillMaxSize().padding(padding).background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).padding(16.dp),
@@ -1299,13 +1693,20 @@ fun DoctorPrescriptionPreviewScreen(
                 KeyValueRow("Patient", "${rx.patientName} (${rx.patientId})", boldValue = true)
                 KeyValueRow("Date", rx.date)
                 KeyValueRow("Diagnosis", rx.diagnosis, boldValue = true)
+                if (rx.uploadedBy.isNotBlank()) {
+                    KeyValueRow("Uploaded By", rx.uploadedBy, valueColor = MediTealDark, boldValue = true)
+                }
                 HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
                 Text("Rx Medicines", style = MaterialTheme.typography.titleSmall, color = MediTeal, fontWeight = FontWeight.Bold)
                 Spacer(modifier = Modifier.height(6.dp))
-                rx.medicines.forEachIndexed { idx, m ->
-                    Text("${idx + 1}. ${m.name} — ${m.dosage}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    Text("   ${if (m.morning) "Morning " else ""}${if (m.afternoon) "Afternoon " else ""}${if (m.night) "Night" else ""} • ${m.timingNote} • ${m.duration}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(modifier = Modifier.height(4.dp))
+                if (rx.medicines.isEmpty()) {
+                    Text("Handwritten / uploaded prescription photo attached below.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    rx.medicines.forEachIndexed { idx, m ->
+                        Text("${idx + 1}. ${m.name} — ${m.dosage}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text("   ${if (m.morning) "Morning " else ""}${if (m.afternoon) "Afternoon " else ""}${if (m.night) "Night" else ""} • ${m.timingNote} • ${m.duration}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(modifier = Modifier.height(4.dp))
+                    }
                 }
                 HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
                 KeyValueRow("Lab Advice", rx.labRecommendations)
@@ -1320,11 +1721,83 @@ fun DoctorPrescriptionPreviewScreen(
                     }
                 }
             }
+
+            PrescriptionImagePickerCard(
+                title = if (rx.imagePath.isBlank()) "Attach Handwritten Rx Photo" else "Attached Prescription Photo",
+                subtitle = "Photo will automatically be embedded in the generated PDF",
+                currentImagePath = rx.imagePath,
+                testTagPrefix = "doctor_rx_preview_photo",
+                onImageSaved = onAttachImage,
+                onError = onToast
+            )
+
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = { onToast("Prescription ${rx.id}.pdf downloaded (Demo)") }, modifier = Modifier.weight(1f).height(48.dp)) { Text("Download PDF") }
-                OutlinedButton(onClick = { onToast("Sent ${rx.id} to hospital printer (Demo)") }, modifier = Modifier.weight(1f).height(48.dp)) { Text("Print") }
+                Button(
+                    onClick = {
+                        isGeneratingPdf = true
+                        scope.launch {
+                            val res = PrescriptionPdfHelper.generateDoctorPrescriptionPdf(context, rx, doctor)
+                            isGeneratingPdf = false
+                            res.onSuccess { saved ->
+                                onToast(
+                                    if (saved.savedToPublicDownloads) "PDF saved to Downloads/MediCare/${saved.fileName}"
+                                    else "PDF generated: ${saved.fileName}"
+                                )
+                                activePdfResult = saved
+                            }.onFailure { err ->
+                                onToast("Could not create PDF: ${err.localizedMessage}")
+                            }
+                        }
+                    },
+                    enabled = !isGeneratingPdf,
+                    modifier = Modifier.weight(1f).height(50.dp).testTag("doctor_rx_download_pdf_btn")
+                ) {
+                    if (isGeneratingPdf) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                    } else {
+                        Icon(Icons.Outlined.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Download & Open PDF", fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                    onClick = {
+                        isGeneratingPdf = true
+                        scope.launch {
+                            val res = PrescriptionPdfHelper.generateDoctorPrescriptionPdf(context, rx, doctor)
+                            isGeneratingPdf = false
+                            res.onSuccess { saved ->
+                                PrescriptionPdfHelper.sharePdfExternally(context, saved.shareUri, saved.fileName)
+                            }.onFailure { err ->
+                                onToast("Could not share PDF: ${err.localizedMessage}")
+                            }
+                        }
+                    },
+                    enabled = !isGeneratingPdf,
+                    modifier = Modifier.weight(0.85f).height(50.dp).testTag("doctor_rx_share_pdf_btn")
+                ) {
+                    Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Share / Print")
+                }
             }
         }
+    }
+
+    activePdfResult?.let { savedPdf ->
+        InAppPdfViewerDialog(
+            pdfResult = savedPdf,
+            onOpenExternal = {
+                val opened = PrescriptionPdfHelper.tryOpenPdfExternally(context, savedPdf.shareUri)
+                if (!opened) {
+                    PrescriptionPdfHelper.sharePdfExternally(context, savedPdf.shareUri, savedPdf.fileName)
+                }
+            },
+            onShare = {
+                PrescriptionPdfHelper.sharePdfExternally(context, savedPdf.shareUri, savedPdf.fileName)
+            },
+            onDismiss = { activePdfResult = null }
+        )
     }
 }
 

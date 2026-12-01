@@ -179,18 +179,49 @@ fun AdminCoAdminLoginScreen(
                 }
             } else {
                 MediCareCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(20.dp)) {
-                    Text("Co-Admin Password Login", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text("Admin ERP & Control Center", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Main Admin ($MAIN_ADMIN_EMAIL) creates Co-Admin accounts. Enter your Name & Password to unlock the Admin Panel.",
+                        text = "Open Hospital Admin Control Center directly for review, or sign in below with your Co-Admin credentials.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(14.dp))
+                    Button(
+                        onClick = onMainAdminEnter,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = AdminRoyalDeep),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .testTag("admin_direct_enter_button")
+                    ) {
+                        Icon(Icons.Filled.AdminPanelSettings, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Open Admin Dashboard", fontWeight = FontWeight.Bold)
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp))
+                    Text("Admin / Co-Admin Login", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Surface(
+                        color = MediTealSoft,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Admin ID: admin@medicare.in   •   Password: admin123",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MediTealDark,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
                     OutlinedTextField(
                         value = coAdminName,
                         onValueChange = { coAdminName = it; errorMsg = null },
-                        label = { Text("Co-Admin Name (optional if password unique)") },
+                        label = { Text("Admin ID / Email or Co-Admin Name") },
+                        placeholder = { Text("admin@medicare.in") },
                         leadingIcon = { Icon(Icons.Outlined.Badge, contentDescription = null) },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
@@ -202,7 +233,8 @@ fun AdminCoAdminLoginScreen(
                     OutlinedTextField(
                         value = password,
                         onValueChange = { password = it; errorMsg = null },
-                        label = { Text("Co-Admin Password *") },
+                        label = { Text("Admin Password *") },
+                        placeholder = { Text("admin123") },
                         leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null) },
                         trailingIcon = {
                             IconButton(onClick = { showPassword = !showPassword }) {
@@ -223,8 +255,8 @@ fun AdminCoAdminLoginScreen(
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(errorMsg!!, color = MediDanger, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
                     }
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Button(
+                    Spacer(modifier = Modifier.height(14.dp))
+                    OutlinedButton(
                         onClick = {
                             if (password.length < 4) {
                                 errorMsg = "Please enter your Co-Admin password (min 4 chars)."
@@ -235,12 +267,12 @@ fun AdminCoAdminLoginScreen(
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(52.dp)
+                            .height(48.dp)
                             .testTag("coadmin_login_submit_button")
                     ) {
                         Icon(Icons.Filled.Key, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Unlock Admin Panel", fontWeight = FontWeight.Bold)
+                        Text("Sign In as Co-Admin", fontWeight = FontWeight.Bold)
                     }
                 }
             }

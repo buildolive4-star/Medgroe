@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -26,19 +27,29 @@ import com.example.R
 import com.example.data.*
 import com.example.ui.components.*
 import com.example.ui.theme.*
+import com.example.util.PrescriptionPdfHelper
+import com.example.util.SavedPdfResult
 import com.example.viewmodel.MediCareUiState
+import kotlinx.coroutines.launch
 
-// Screen 14: Medical Records (4 Tabs)
+// Screen 14: Medical Records (4 Tabs + Prescription Image Upload + Real PDF Download/Open)
 @Composable
 fun MedicalRecordsScreen(
     uiState: MediCareUiState,
     onOpenDrawer: (() -> Unit)?,
     onViewPrescription: (String) -> Unit,
     onViewLabReport: (String) -> Unit,
+    onUploadPrescriptionImage: (title: String, doctorName: String, notes: String, imagePath: String) -> Unit = { _, _, _, _ -> },
     onActionFeedback: (String) -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var selectedTab by remember { mutableIntStateOf(0) }
     val tabs = listOf("Prescriptions", "Lab Reports", "Discharge", "History")
+
+    var showUploadDialog by remember { mutableStateOf(false) }
+    var activePdfResult by remember { mutableStateOf<SavedPdfResult?>(null) }
+    var generatingPdfId by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
         topBar = {
@@ -71,6 +82,40 @@ fun MedicalRecordsScreen(
             ) {
                 when (selectedTab) {
                     0 -> {
+                        item {
+                            MediCareCard(
+                                containerColor = MediTealSoft,
+                                onClick = { showUploadDialog = true },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("patient_open_rx_upload_card")
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                        Icon(Icons.Filled.AddPhotoAlternate, contentDescription = null, tint = MediTealDark, modifier = Modifier.size(28.dp))
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Column {
+                                            Text("Upload Prescription Image", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MediTealDark)
+                                            Text("Attach paper or clinic prescription photo to your records", style = MaterialTheme.typography.bodySmall, color = MediNavy)
+                                        }
+                                    }
+                                    Button(
+                                        onClick = { showUploadDialog = true },
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = MediTeal),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                        modifier = Modifier.testTag("patient_upload_rx_button")
+                                    ) {
+                                        Text("Upload", fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+
                         items(uiState.prescriptions, key = { it.id }) { rx ->
                             MediCareCard(
                                 onClick = { onViewPrescription(rx.id) },
@@ -81,13 +126,28 @@ fun MedicalRecordsScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    StatusPill("Prescription", MediTealSoft, MediTealDark)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        StatusPill("Prescription", MediTealSoft, MediTealDark)
+                                        if (rx.imagePath.isNotBlank()) {
+                                            StatusPill("Photo Attached", MediSuccessBg, MediSuccess)
+                                        }
+                                    }
                                     Text(rx.date, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Text(rx.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                 Text("${rx.doctorName} • ${rx.department}", style = MaterialTheme.typography.bodySmall, color = MediTeal)
                                 Text("Diagnosis: ${rx.diagnosis}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (rx.imagePath.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    LocalPrescriptionImage(
+                                        imagePath = rx.imagePath,
+                                        contentDescription = "Prescription photo for ${rx.title}",
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(140.dp)
+                                    )
+                                }
                                 Spacer(modifier = Modifier.height(12.dp))
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Button(
@@ -96,13 +156,33 @@ fun MedicalRecordsScreen(
                                         modifier = Modifier.weight(1f)
                                     ) { Text("View Rx") }
                                     OutlinedButton(
-                                        onClick = { onActionFeedback("Downloaded ${rx.id}.pdf (Demo)") },
+                                        onClick = {
+                                            generatingPdfId = rx.id
+                                            scope.launch {
+                                                val res = PrescriptionPdfHelper.generatePatientPrescriptionPdf(context, rx)
+                                                generatingPdfId = null
+                                                res.onSuccess { saved ->
+                                                    onActionFeedback(
+                                                        if (saved.savedToPublicDownloads) "PDF saved to Downloads/MediCare/${saved.fileName}"
+                                                        else "PDF ready: ${saved.fileName}"
+                                                    )
+                                                    activePdfResult = saved
+                                                }.onFailure { err ->
+                                                    onActionFeedback("PDF error: ${err.localizedMessage ?: "Failed to generate PDF"}")
+                                                }
+                                            }
+                                        },
+                                        enabled = generatingPdfId != rx.id,
                                         shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier.weight(1f)
                                     ) {
-                                        Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        if (generatingPdfId == rx.id) {
+                                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                        } else {
+                                            Icon(Icons.Outlined.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        }
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Download")
+                                        Text("PDF")
                                     }
                                 }
                             }
@@ -133,10 +213,10 @@ fun MedicalRecordsScreen(
                                         modifier = Modifier.weight(1f)
                                     ) { Text("View Report") }
                                     OutlinedButton(
-                                        onClick = { onActionFeedback("Downloaded ${lab.testName}.pdf (Demo)") },
+                                        onClick = { onActionFeedback("Opening ${lab.testName} report details") ; onViewLabReport(lab.id) },
                                         shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier.weight(1f)
-                                    ) { Text("Download") }
+                                    ) { Text("Open") }
                                 }
                             }
                         }
@@ -163,13 +243,13 @@ fun MedicalRecordsScreen(
                                 Text("Follow-Up: ${ds.followUpInstructions}", style = MaterialTheme.typography.bodySmall, color = MediTeal)
                                 Spacer(modifier = Modifier.height(10.dp))
                                 OutlinedButton(
-                                    onClick = { onActionFeedback("Downloaded Discharge Summary ${ds.id}.pdf (Demo)") },
+                                    onClick = { onActionFeedback("Discharge Summary ${ds.id} ready") },
                                     shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Download Summary PDF")
+                                    Text("Save Summary")
                                 }
                             }
                         }
@@ -197,15 +277,123 @@ fun MedicalRecordsScreen(
             }
         }
     }
+
+    if (showUploadDialog) {
+        PatientPrescriptionUploadDialog(
+            onDismiss = { showUploadDialog = false },
+            onSave = { title, doctorName, notes, imagePath ->
+                onUploadPrescriptionImage(title, doctorName, notes, imagePath)
+                showUploadDialog = false
+            },
+            onError = onActionFeedback
+        )
+    }
+
+    activePdfResult?.let { savedPdf ->
+        InAppPdfViewerDialog(
+            pdfResult = savedPdf,
+            onOpenExternal = {
+                val opened = PrescriptionPdfHelper.tryOpenPdfExternally(context, savedPdf.shareUri)
+                if (!opened) {
+                    PrescriptionPdfHelper.sharePdfExternally(context, savedPdf.shareUri, savedPdf.fileName)
+                }
+            },
+            onShare = {
+                PrescriptionPdfHelper.sharePdfExternally(context, savedPdf.shareUri, savedPdf.fileName)
+            },
+            onDismiss = { activePdfResult = null }
+        )
+    }
 }
 
-// Screen 15: Prescription Details
+@Composable
+private fun PatientPrescriptionUploadDialog(
+    onDismiss: () -> Unit,
+    onSave: (title: String, doctorName: String, notes: String, imagePath: String) -> Unit,
+    onError: (String) -> Unit
+) {
+    var title by remember { mutableStateOf("OPD Prescription Photo") }
+    var doctorName by remember { mutableStateOf("") }
+    var notes by remember { mutableStateOf("") }
+    var pickedImagePath by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Upload Prescription Image", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Prescription Title / Diagnosis") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = doctorName,
+                    onValueChange = { doctorName = it },
+                    label = { Text("Doctor Name (Optional)") },
+                    placeholder = { Text("e.g., Dr. Ananya Deshmukh") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    label = { Text("Notes / Medicine Details") },
+                    minLines = 2,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                PrescriptionImagePickerCard(
+                    title = "Prescription Photo *",
+                    subtitle = "Select a photo from your gallery",
+                    currentImagePath = pickedImagePath,
+                    testTagPrefix = "patient_rx_dialog_picker",
+                    onImageSaved = { pickedImagePath = it },
+                    onClearImage = { pickedImagePath = "" },
+                    onError = onError
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (pickedImagePath.isBlank()) {
+                        onError("Please select a prescription image first")
+                    } else {
+                        onSave(title, doctorName, notes, pickedImagePath)
+                    }
+                },
+                modifier = Modifier.testTag("patient_save_uploaded_rx_btn")
+            ) {
+                Text("Save Prescription")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+// Screen 15: Prescription Details (Real PDF Generation/Open + Prescription Image Upload)
 @Composable
 fun PrescriptionDetailsScreen(
     prescription: Prescription,
     onBack: () -> Unit,
+    onAttachPrescriptionImage: (String) -> Unit = {},
     onActionFeedback: (String) -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var isGeneratingPdf by remember { mutableStateOf(false) }
+    var activePdfResult by remember { mutableStateOf<SavedPdfResult?>(null) }
+
     Scaffold(
         topBar = { MediCareTopBar(title = "Prescription Details", subtitle = prescription.id, onBack = onBack) }
     ) { padding ->
@@ -241,7 +429,20 @@ fun PrescriptionDetailsScreen(
                 KeyValueRow("Department", prescription.department)
                 KeyValueRow("Patient", "${prescription.patientName} (${prescription.patientId})")
                 KeyValueRow("Date", prescription.date)
+                if (prescription.uploadedBy.isNotBlank()) {
+                    KeyValueRow("Uploaded By", prescription.uploadedBy, valueColor = MediTealDark, boldValue = true)
+                }
             }
+
+            // Attached / Uploadable Prescription Image
+            PrescriptionImagePickerCard(
+                title = if (prescription.imagePath.isBlank()) "Attach Prescription Photo" else "Uploaded Prescription Photo",
+                subtitle = "Upload or replace a scanned / handwritten prescription image (included in PDF)",
+                currentImagePath = prescription.imagePath,
+                testTagPrefix = "patient_rx_detail_image",
+                onImageSaved = onAttachPrescriptionImage,
+                onError = onActionFeedback
+            )
 
             // Diagnosis & Symptoms
             MediCareCard(modifier = Modifier.fillMaxWidth()) {
@@ -252,30 +453,32 @@ fun PrescriptionDetailsScreen(
             }
 
             // Medicines List
-            MediCareCard(modifier = Modifier.fillMaxWidth()) {
-                Text("Prescribed Medicines (Rx)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Spacer(modifier = Modifier.height(10.dp))
-                prescription.medicines.forEachIndexed { idx, med ->
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("${idx + 1}. ${med.name}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            StatusPill(med.duration, MediTealSoft, MediTealDark)
+            if (prescription.medicines.isNotEmpty()) {
+                MediCareCard(modifier = Modifier.fillMaxWidth()) {
+                    Text("Prescribed Medicines (Rx)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(10.dp))
+                    prescription.medicines.forEachIndexed { idx, med ->
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("${idx + 1}. ${med.name}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                StatusPill(med.duration, MediTealSoft, MediTealDark)
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text("Dosage: ${med.dosage} • ${med.timingNote}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ScheduleChip("Morning", med.morning)
+                                ScheduleChip("Afternoon", med.afternoon)
+                                ScheduleChip("Night", med.night)
+                            }
                         }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text("Dosage: ${med.dosage} • ${med.timingNote}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ScheduleChip("Morning", med.morning)
-                            ScheduleChip("Afternoon", med.afternoon)
-                            ScheduleChip("Night", med.night)
+                        if (idx < prescription.medicines.lastIndex) {
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
                         }
-                    }
-                    if (idx < prescription.medicines.lastIndex) {
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
                     }
                 }
             }
@@ -298,25 +501,73 @@ fun PrescriptionDetailsScreen(
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 Button(
-                    onClick = { onActionFeedback("Prescription ${prescription.id} saved as PDF (Demo)") },
+                    onClick = {
+                        isGeneratingPdf = true
+                        scope.launch {
+                            val res = PrescriptionPdfHelper.generatePatientPrescriptionPdf(context, prescription)
+                            isGeneratingPdf = false
+                            res.onSuccess { saved ->
+                                onActionFeedback(
+                                    if (saved.savedToPublicDownloads) "PDF saved to Downloads/MediCare/${saved.fileName}"
+                                    else "PDF generated: ${saved.fileName}"
+                                )
+                                activePdfResult = saved
+                            }.onFailure { err ->
+                                onActionFeedback("Could not create PDF: ${err.localizedMessage}")
+                            }
+                        }
+                    },
+                    enabled = !isGeneratingPdf,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.weight(1f).height(50.dp).testTag("rx_download_pdf_button")
                 ) {
-                    Icon(Icons.Outlined.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                    if (isGeneratingPdf) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                    } else {
+                        Icon(Icons.Outlined.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Download PDF")
+                    Text("Download & Open PDF", fontWeight = FontWeight.Bold)
                 }
                 OutlinedButton(
-                    onClick = { onActionFeedback("Preparing prescription print preview (Demo)") },
+                    onClick = {
+                        isGeneratingPdf = true
+                        scope.launch {
+                            val res = PrescriptionPdfHelper.generatePatientPrescriptionPdf(context, prescription)
+                            isGeneratingPdf = false
+                            res.onSuccess { saved ->
+                                PrescriptionPdfHelper.sharePdfExternally(context, saved.shareUri, saved.fileName)
+                            }.onFailure { err ->
+                                onActionFeedback("Could not share PDF: ${err.localizedMessage}")
+                            }
+                        }
+                    },
+                    enabled = !isGeneratingPdf,
                     shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.weight(1f).height(50.dp)
+                    modifier = Modifier.weight(0.85f).height(50.dp).testTag("rx_share_print_pdf_button")
                 ) {
-                    Icon(Icons.Outlined.Print, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Print")
+                    Text("Share / Print")
                 }
             }
         }
+    }
+
+    activePdfResult?.let { savedPdf ->
+        InAppPdfViewerDialog(
+            pdfResult = savedPdf,
+            onOpenExternal = {
+                val opened = PrescriptionPdfHelper.tryOpenPdfExternally(context, savedPdf.shareUri)
+                if (!opened) {
+                    PrescriptionPdfHelper.sharePdfExternally(context, savedPdf.shareUri, savedPdf.fileName)
+                }
+            },
+            onShare = {
+                PrescriptionPdfHelper.sharePdfExternally(context, savedPdf.shareUri, savedPdf.fileName)
+            },
+            onDismiss = { activePdfResult = null }
+        )
     }
 }
 

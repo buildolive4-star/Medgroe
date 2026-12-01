@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path
+        name="rx_pdfs"
+        path="pdfs/" />
+    <files-path
+        name="rx_uploads"
+        path="rx_uploads/" />
+    <external-files-path
+        name="external_downloads"
+        path="Download/" />
+</paths>

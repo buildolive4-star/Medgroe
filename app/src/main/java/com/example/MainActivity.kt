@@ -157,6 +157,10 @@ private fun AuthenticatedMediCareSuite(
     val suiteState by suiteViewModel.uiState.collectAsStateWithLifecycle()
     val useDarkTheme = patientState.settings.darkMode || suiteState.darkMode
 
+    LaunchedEffect(suiteState.adminDoctors) {
+        patientViewModel.syncDoctorFeesFromReception(suiteState.adminDoctors)
+    }
+
     MediCareTheme(darkTheme = useDarkTheme) {
         when (suiteState.activePortal) {
             ActivePortal.HUB -> PortalHubScreen(
