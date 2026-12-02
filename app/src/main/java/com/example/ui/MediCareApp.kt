@@ -93,13 +93,17 @@ fun MediCareApp(
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
 
-    val primaryTabs = remember {
+    val chatBadgeCount = remember(suiteState.chatMessages.size) {
+        suiteState.chatMessages.count { !it.senderRole.equals("PATIENT", ignoreCase = true) }.coerceAtMost(9)
+    }
+
+    val primaryTabs = remember(chatBadgeCount) {
         listOf(
-            BottomNavTab(MediCareRoutes.DASHBOARD, "Queue", Icons.Filled.Groups, Icons.Outlined.Groups),
-            BottomNavTab(MediCareRoutes.MY_APPOINTMENTS, "Visits", Icons.Filled.CalendarMonth, Icons.Outlined.CalendarMonth),
-            BottomNavTab(MediCareRoutes.MEDICAL_RECORDS, "Records", Icons.Filled.FolderCopy, Icons.Outlined.FolderCopy),
-            BottomNavTab(MediCareRoutes.LIVE_CHAT, "Chat", Icons.Filled.Forum, Icons.Outlined.Forum),
-            BottomNavTab(MediCareRoutes.PATIENT_PROFILE, "Profile", Icons.Filled.Person, Icons.Outlined.Person)
+            PatientBottomTabItem(MediCareRoutes.DASHBOARD, "Home", Icons.Filled.Home, Icons.Outlined.Home),
+            PatientBottomTabItem(MediCareRoutes.MY_APPOINTMENTS, "Visits", Icons.Filled.CalendarMonth, Icons.Outlined.CalendarMonth),
+            PatientBottomTabItem(MediCareRoutes.MEDICAL_RECORDS, "Records", Icons.Filled.Folder, Icons.Outlined.Folder),
+            PatientBottomTabItem(MediCareRoutes.LIVE_CHAT, "Chat", Icons.Filled.ChatBubble, Icons.Outlined.ChatBubbleOutline, badgeCount = chatBadgeCount.coerceAtLeast(2)),
+            PatientBottomTabItem(MediCareRoutes.PATIENT_PROFILE, "Profile", Icons.Filled.Person, Icons.Outlined.Person)
         )
     }
 
@@ -174,62 +178,32 @@ fun MediCareApp(
         val isExpandedScreen = maxWidth >= 840.dp
 
         val mainContent: @Composable () -> Unit = {
-            Scaffold(
-                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-                contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                bottomBar = {
-                    if (showBottomBar && !isExpandedScreen) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            GlowingAccentHairline(primaryColor = MediAqua, secondaryColor = MediTeal)
-                            NavigationBar(
-                                containerColor = MaterialTheme.colorScheme.surface,
-                                tonalElevation = 6.dp
-                            ) {
-                                primaryTabs.forEach { tab ->
-                                    val selected = currentRoute == tab.route
-                                    NavigationBarItem(
-                                        selected = selected,
-                                        onClick = { navigateTopLevel(tab.route) },
-                                        icon = {
-                                            GlowingNavIcon(selected = selected, glowColor = MediAqua) {
-                                                Icon(
-                                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                                    contentDescription = tab.label
-                                                )
-                                            }
-                                        },
-                                        label = {
-                                            Text(
-                                                text = tab.label,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                                            )
-                                        },
-                                        colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = MediTeal,
-                                            selectedTextColor = MediTeal,
-                                            indicatorColor = MediTealSoft
-                                        ),
-                                        modifier = Modifier.testTag("bottom_nav_${tab.label.lowercase()}")
-                                    )
-                                }
-                            }
+            PatientPortalBackgroundShell {
+                Scaffold(
+                    containerColor = Color.Transparent,
+                    snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                    bottomBar = {
+                        if (showBottomBar && !isExpandedScreen) {
+                            PatientFloating3DBottomBar(
+                                tabs = primaryTabs,
+                                currentRoute = currentRoute,
+                                onSelect = { navigateTopLevel(it) }
+                            )
                         }
                     }
+                ) { innerPadding ->
+                    MediCareNavHost(
+                        navController = navController,
+                        viewModel = viewModel,
+                        uiState = uiState,
+                        suiteViewModel = suiteViewModel,
+                        suiteState = suiteState,
+                        onOpenDrawer = if (isExpandedScreen) null else ({ scope.launch { drawerState.open() } }),
+                        onSwitchPortal = onSwitchPortal,
+                        modifier = Modifier.padding(innerPadding)
+                    )
                 }
-            ) { innerPadding ->
-                MediCareNavHost(
-                    navController = navController,
-                    viewModel = viewModel,
-                    uiState = uiState,
-                    suiteViewModel = suiteViewModel,
-                    suiteState = suiteState,
-                    onOpenDrawer = if (isExpandedScreen) null else ({ scope.launch { drawerState.open() } }),
-                    onSwitchPortal = onSwitchPortal,
-                    modifier = Modifier.padding(innerPadding)
-                )
             }
         }
 
@@ -579,6 +553,8 @@ private fun MediCareNavHost(
                     uiState = uiState,
                     initialDoctorId = doctorId,
                     onBack = { navController.popBackStack() },
+                    onOpenNotifications = { navController.navigate(MediCareRoutes.NOTIFICATIONS) },
+                    onOpenProfile = { navController.navigate(MediCareRoutes.PATIENT_PROFILE) },
                     onConfirmBooking = { doc, patientName, relation, type, date, slot, reason ->
                         viewModel.bookAppointment(doc, patientName, relation, type, date, slot, reason) { aptId ->
                             navController.navigate(MediCareRoutes.appointmentConfirmation(aptId)) {
@@ -622,7 +598,9 @@ private fun MediCareNavHost(
                 onViewDetails = { id -> navController.navigate(MediCareRoutes.appointmentDetails(id)) },
                 onOpenToken = { id -> navController.navigate(MediCareRoutes.opdToken(id)) },
                 onReschedule = { id, date, slot -> viewModel.rescheduleAppointment(id, date, slot) },
-                onCancel = { id -> viewModel.cancelAppointment(id) }
+                onCancel = { id -> viewModel.cancelAppointment(id) },
+                onOpenNotifications = { navController.navigate(MediCareRoutes.NOTIFICATIONS) },
+                onOpenProfile = { navController.navigate(MediCareRoutes.PATIENT_PROFILE) }
             )
         }
 

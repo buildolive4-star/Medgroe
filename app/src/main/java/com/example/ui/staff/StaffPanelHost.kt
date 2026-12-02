@@ -176,33 +176,13 @@ fun StaffPanelHost(
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 bottomBar = {
                     if (showBottom && !isWide) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            GlowingAccentHairline(primaryColor = MediAqua, secondaryColor = MediSuccess)
-                            NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 6.dp) {
-                                bottomTabs.forEach { (label, route, icon) ->
-                                    val isSelected = currentRoute == route
-                                    NavigationBarItem(
-                                        selected = isSelected,
-                                        onClick = { navController.navigate(route) { launchSingleTop = true } },
-                                        icon = {
-                                            GlowingNavIcon(selected = isSelected, glowColor = MediAqua) {
-                                                Icon(icon, contentDescription = label)
-                                            }
-                                        },
-                                        label = {
-                                            Text(
-                                                text = label,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        },
-                                        colors = NavigationBarItemDefaults.colors(selectedIconColor = MediTeal, selectedTextColor = MediTeal, indicatorColor = MediTealSoft)
-                                    )
-                                }
+                        StaffFloating3DBottomBar(
+                            tabs = bottomTabs,
+                            currentRoute = currentRoute,
+                            onSelect = { route ->
+                                navController.navigate(route) { launchSingleTop = true }
                             }
-                        }
+                        )
                     }
                 }
             ) { innerPadding ->

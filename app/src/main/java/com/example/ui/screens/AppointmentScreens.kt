@@ -1,7 +1,13 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -12,6 +18,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -19,12 +27,30 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.*
 import com.example.data.firebase.HospitalFeatureConfig
 import com.example.ui.components.*
@@ -32,12 +58,14 @@ import com.example.ui.theme.*
 import com.example.util.PatientAlertDispatcher
 import com.example.viewmodel.MediCareUiState
 
-// Screen 8: Single-Page Instant Appointment Booking (Name + Date + 15-Min Time Slot + Book)
+// Screen 8: Glossy 3D Single-Page Quick Book Appointment (Matches Reference Image 7)
 @Composable
 fun AppointmentBookingScreen(
     uiState: MediCareUiState,
     initialDoctorId: String,
     onBack: () -> Unit,
+    onOpenNotifications: () -> Unit = {},
+    onOpenProfile: () -> Unit = {},
     onConfirmBooking: (
         doctor: Doctor,
         patientName: String,
@@ -74,6 +102,7 @@ fun AppointmentBookingScreen(
     }
     var selectedDate by remember { mutableStateOf(dateOptions.first().second) }
     var sessionFilter by remember { mutableStateOf("All") }
+    var expandAllSlots by remember { mutableStateOf(false) }
 
     val filteredSlots = remember(allSlots, sessionFilter) {
         when (sessionFilter) {
@@ -90,7 +119,7 @@ fun AppointmentBookingScreen(
         }
     }
 
-    // Auto-detect OPD vs Follow-up from patient's historical visits (never ask the user)
+    // Auto-detect OPD vs Follow-up from patient's historical visits
     val historicalVisitDate = remember(
         selectedDoctor.id,
         selectedDoctor.name,
@@ -112,110 +141,127 @@ fun AppointmentBookingScreen(
         val pastHistory = if (cleanName.equals(uiState.patientProfile.fullName, ignoreCase = true)) {
             uiState.medicalHistory.firstOrNull { it.doctorName.equals(selectedDoctor.name, ignoreCase = true) }
         } else null
-
         pastApt?.date ?: pastRx?.date ?: pastHistory?.diagnosedDate
     }
-    val autoConsultationType = if (historicalVisitDate != null) {
-        ConsultationType.FOLLOW_UP
-    } else {
-        ConsultationType.OPD
-    }
-
+    val autoConsultationType = if (historicalVisitDate != null) ConsultationType.FOLLOW_UP else ConsultationType.OPD
     val canBook = patientName.trim().isNotEmpty() && !uiState.isLoading
+    val displayedSlots = if (expandAllSlots || filteredSlots.size <= 6) filteredSlots else filteredSlots.take(6)
 
     Scaffold(
-        topBar = {
-            MediCareTopBar(
-                title = "Quick Book Appointment",
-                subtitle = "${selectedDoctor.name} • ${selectedDoctor.specialization}",
-                onBack = onBack
-            )
-        },
+        containerColor = Color.Transparent,
         bottomBar = {
-            Surface(
-                shadowElevation = 10.dp,
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Transparent, Color.White.copy(alpha = 0.92f), Color.White.copy(alpha = 0.98f))
+                        )
+                    )
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                // Appointment Summary Glass Card (Image 7)
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = Color(0xFFEBFBF3),
+                    border = BorderStroke(1.2.dp, PatientEmeraldBright.copy(alpha = 0.35f)),
+                    shadowElevation = 6.dp,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "$selectedDate • $selectedSlot",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "${patientName.trim().ifBlank { "Enter patient name" }} • ${autoConsultationType.label}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
-                            )
-                        }
-                        Text(
-                            text = formatInr(selectedDoctor.consultationFeeInr),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MediTeal
-                        )
-                    }
-                    Button(
-                        onClick = {
-                            val cleanName = patientName.trim().ifBlank { uiState.patientProfile.fullName }
-                            val autoReason = if (autoConsultationType == ConsultationType.FOLLOW_UP) {
-                                "Follow-up consultation (Previous visit: $historicalVisitDate)"
-                            } else {
-                                "OPD consultation"
-                            }
-                            onConfirmBooking(
-                                selectedDoctor,
-                                cleanName,
-                                patientRelation,
-                                autoConsultationType,
-                                selectedDate,
-                                selectedSlot,
-                                autoReason
-                            )
-                        },
-                        enabled = canBook,
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MediTeal,
-                            contentColor = Color.White
-                        ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(56.dp)
-                            .testTag("booking_next_or_confirm_button")
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (uiState.isLoading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(22.dp),
-                                color = Color.White,
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(20.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(PatientMintChip),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Filled.EventAvailable, null, tint = PatientEmeraldDark, modifier = Modifier.size(22.dp))
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Book Appointment",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
+                                text = "Appointment Summary",
+                                color = PatientEmeraldDark,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = "$selectedDate • $selectedSlot",
+                                color = PatientNavy,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${selectedDoctor.name} • ${autoConsultationType.label}",
+                                color = PatientNavy.copy(alpha = 0.72f),
+                                fontSize = 11.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .height(36.dp)
+                                .background(PatientEmerald.copy(alpha = 0.25f))
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = formatInr(selectedDoctor.consultationFeeInr),
+                                color = PatientEmeraldDark,
+                                fontSize = 21.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = "Consultation Fee",
+                                color = PatientNavy.copy(alpha = 0.7f),
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                     }
                 }
+
+                // Glowing Green Book Appointment Pill Button
+                PatientGlossyGreenButton(
+                    text = "Book Appointment",
+                    leadingIcon = Icons.Filled.EventAvailable,
+                    trailingIcon = Icons.AutoMirrored.Filled.ArrowForward,
+                    enabled = canBook,
+                    isLoading = uiState.isLoading,
+                    height = 56.dp,
+                    onClick = {
+                        val cleanName = patientName.trim().ifBlank { uiState.patientProfile.fullName }
+                        val autoReason = if (autoConsultationType == ConsultationType.FOLLOW_UP) {
+                            "Follow-up consultation (Previous visit: $historicalVisitDate)"
+                        } else {
+                            "OPD consultation"
+                        }
+                        onConfirmBooking(
+                            selectedDoctor,
+                            cleanName,
+                            patientRelation,
+                            autoConsultationType,
+                            selectedDate,
+                            selectedSlot,
+                            autoReason
+                        )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("booking_next_or_confirm_button")
+                )
             }
         }
     ) { padding ->
@@ -223,54 +269,196 @@ fun AppointmentBookingScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .background(MaterialTheme.colorScheme.background)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. Compact Doctor Info + Auto-Detected Visit Badge
-            MediCareCard(contentPadding = PaddingValues(14.dp), modifier = Modifier.fillMaxWidth()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    DoctorAvatar(selectedDoctor.isFemale, selectedDoctor.name, 56.dp)
-                    Spacer(modifier = Modifier.width(12.dp))
+            // 1. Top Header (Image 7)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    PatientHeaderCircleButton(
+                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        onClick = onBack
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = selectedDoctor.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+                            text = "Quick Book Appointment",
+                            color = PatientNavy,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "Consult with ${selectedDoctor.name}",
+                                color = PatientNavy.copy(alpha = 0.72f),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Icon(Icons.Filled.MonitorHeart, null, tint = PatientEmeraldBright, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+                PatientNotificationAndAvatar(
+                    unreadCount = uiState.unreadNotificationCount.coerceAtLeast(3),
+                    onOpenNotifications = onOpenNotifications,
+                    onOpenProfile = onOpenProfile
+                )
+            }
+
+            // 2. Floating 3D Doctor Card with Rating & Auto-Detected Follow-up Badge (Image 7)
+            PatientGlassCard3D(
+                contentPadding = PaddingValues(14.dp),
+                glowColor = PatientCyanGlow.copy(alpha = 0.35f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(modifier = Modifier.size(72.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .size(68.dp)
+                                .shadow(6.dp, CircleShape, spotColor = PatientCyanGlow.copy(alpha = 0.4f))
+                                .clip(CircleShape)
+                                .background(Brush.linearGradient(listOf(PatientCyanGlow, Color.White)))
+                                .padding(2.5.dp)
+                        ) {
+                            DoctorAvatar(selectedDoctor.isFemale, selectedDoctor.name, 63.dp)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(PatientEmeraldBright)
+                                .border(2.dp, Color.White, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(13.dp))
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = selectedDoctor.name,
+                                color = PatientNavy,
+                                fontSize = 16.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(Icons.Filled.Verified, contentDescription = "Verified", tint = PatientVerifiedBlue, modifier = Modifier.size(17.dp))
+                        }
                         Text(
                             text = "${selectedDoctor.specialization} • ${selectedDoctor.clinicName.ifBlank { selectedDoctor.hospitalName }}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2
+                            color = PatientNavy.copy(alpha = 0.78f),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            StatusPill(
-                                text = if (historicalVisitDate != null) {
-                                    "Follow-up • Last visit $historicalVisitDate"
-                                } else {
-                                    "First Visit • Auto-detected"
-                                },
-                                containerColor = if (historicalVisitDate != null) MediInfoBg else MediTealSoft,
-                                contentColor = if (historicalVisitDate != null) MediInfo else MediTealDark
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.LocationOn, null, tint = PatientRoyalBlue, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = selectedDoctor.locality.ifBlank { "MediCare Main Campus" },
+                                color = PatientNavy.copy(alpha = 0.75f),
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
                             )
+                        }
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = PatientSkyTile,
+                            border = BorderStroke(1.dp, Color(0xFFBFDBFE))
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Icon(Icons.Filled.CalendarMonth, null, tint = PatientRoyalBlue, modifier = Modifier.size(13.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = if (historicalVisitDate != null) "Follow-up • Last visit: $historicalVisitDate"
+                                    else "First Visit • Auto-detected",
+                                    color = PatientRoyalBlue,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .shadow(6.dp, CircleShape, spotColor = PatientCyanGlow)
+                                .clip(CircleShape)
+                                .background(Brush.linearGradient(listOf(PatientCyanGlow, PatientRoyalBlue))),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Filled.MonitorHeart, null, tint = Color.White, modifier = Modifier.size(21.dp))
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color.White,
+                            shadowElevation = 4.dp,
+                            border = BorderStroke(1.dp, Color(0xFFFDE68A))
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Filled.Star, null, tint = Color(0xFFF59E0B), modifier = Modifier.size(13.dp))
+                                    Spacer(modifier = Modifier.width(2.dp))
+                                    Text("${selectedDoctor.rating}", color = PatientNavy, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                                }
+                                Text("(${selectedDoctor.reviewCount}+)", color = PatientNavy.copy(alpha = 0.65f), fontSize = 9.5.sp)
+                            }
                         }
                     }
                 }
             }
 
-            // 2. Patient Name (Direct Input + 1-Tap Family Chips)
-            MediCareCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp)) {
-                Text(
-                    text = "Patient Name",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
+            // 3. Patient Name Card with Glossy Quick Pills (Image 7)
+            PatientGlassCard3D(modifier = Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Groups, null, tint = PatientNavy, modifier = Modifier.size(21.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Patient Name", color = PatientNavy, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+                }
                 Spacer(modifier = Modifier.height(10.dp))
                 OutlinedTextField(
                     value = patientName,
@@ -280,120 +468,166 @@ fun AppointmentBookingScreen(
                         patientRelation = match?.second ?: "Guest"
                     },
                     placeholder = { Text("Enter patient full name") },
-                    leadingIcon = { Icon(Icons.Filled.Person, contentDescription = null, tint = MediTeal) },
+                    leadingIcon = { Icon(Icons.Filled.Person, contentDescription = null, tint = PatientEmerald) },
                     trailingIcon = {
                         if (patientName.isNotEmpty()) {
                             IconButton(onClick = { patientName = "" }) {
-                                Icon(Icons.Default.Close, contentDescription = "Clear name")
+                                Icon(Icons.Default.Close, contentDescription = "Clear name", tint = PatientNavy)
                             }
                         }
                     },
                     singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-                    shape = RoundedCornerShape(14.dp),
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = PatientNavy, fontWeight = FontWeight.Bold),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = Color(0xFFF8FAFC),
+                        unfocusedContainerColor = Color(0xFFF8FAFC),
+                        focusedBorderColor = PatientEmerald,
+                        unfocusedBorderColor = Color(0xFFD8E6F8)
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 56.dp)
+                        .heightIn(min = 54.dp)
                         .testTag("booking_patient_name_input")
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(patientChoices) { (name, relation) ->
                         val isSelected = patientName.equals(name, ignoreCase = true)
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = {
-                                patientName = name
-                                patientRelation = relation
-                            },
-                            label = {
-                                Text(
-                                    text = "$name ($relation)",
-                                    style = MaterialTheme.typography.labelLarge
+                        val pillShape = RoundedCornerShape(22.dp)
+                        Row(
+                            modifier = Modifier
+                                .shadow(if (isSelected) 6.dp else 2.dp, pillShape, spotColor = PatientEmerald.copy(alpha = 0.35f))
+                                .clip(pillShape)
+                                .background(
+                                    if (isSelected) Brush.horizontalGradient(listOf(PatientEmeraldBright, PatientEmeraldDark))
+                                    else Brush.horizontalGradient(listOf(Color.White, Color(0xFFF8FBFF)))
                                 )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MediTealSoft,
-                                selectedLabelColor = MediTealDark
-                            ),
-                            modifier = Modifier.testTag("booking_patient_chip_${relation.lowercase()}")
-                        )
+                                .border(1.dp, if (isSelected) Color.White.copy(alpha = 0.5f) else Color(0xFFD6E4F7), pillShape)
+                                .clickable {
+                                    patientName = name
+                                    patientRelation = relation
+                                }
+                                .padding(horizontal = 14.dp, vertical = 9.dp)
+                                .testTag("booking_patient_chip_${relation.lowercase()}"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (relation == "Self") Icons.Filled.Person else Icons.Filled.Groups,
+                                contentDescription = null,
+                                tint = if (isSelected) Color.White else PatientNavy,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (relation == "Self") "$name (Self)" else name,
+                                color = if (isSelected) Color.White else PatientNavy,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }
 
-            // 3. Date & 15-Min Time Slot (Together on Same Page)
-            MediCareCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp)) {
+            // 4. Select Date 3D Card (Image 7)
+            PatientGlassCard3D(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.CalendarMonth, null, tint = PatientRoyalBlue, modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Select Date", color = PatientNavy, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+                    }
                     Text(
-                        text = "Select Date",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = selectedDate,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MediTeal,
-                        fontWeight = FontWeight.Bold
+                        text = "$selectedDate >",
+                        color = PatientEmeraldDark,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.ExtraBold
                     )
                 }
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(12.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(dateOptions) { (dayLabel, fullDate) ->
                         val isSelected = selectedDate == fullDate
                         val shortDate = fullDate.removeSuffix(" 2026")
-                        Surface(
-                            onClick = { selectedDate = fullDate },
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (isSelected) MediTeal else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                            border = if (isSelected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        val tileShape = RoundedCornerShape(18.dp)
+                        Box(
                             modifier = Modifier
-                                .widthIn(min = 84.dp)
+                                .padding(top = 6.dp)
                                 .testTag("booking_date_${shortDate.replace(" ", "_").lowercase()}")
                         ) {
                             Column(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                modifier = Modifier
+                                    .widthIn(min = 82.dp)
+                                    .shadow(
+                                        elevation = if (isSelected) 10.dp else 4.dp,
+                                        shape = tileShape,
+                                        spotColor = if (isSelected) PatientEmerald.copy(alpha = 0.45f) else PatientRoyalBlue.copy(alpha = 0.14f)
+                                    )
+                                    .clip(tileShape)
+                                    .background(
+                                        if (isSelected) Brush.verticalGradient(listOf(PatientEmeraldBright, PatientEmeraldDark))
+                                        else Brush.verticalGradient(listOf(Color.White, Color(0xFFF3F8FF)))
+                                    )
+                                    .border(
+                                        width = 1.2.dp,
+                                        color = if (isSelected) Color.White.copy(alpha = 0.6f) else Color(0xFFD9E7FA),
+                                        shape = tileShape
+                                    )
+                                    .clickable { selectedDate = fullDate }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Text(
                                     text = dayLabel,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (isSelected) Color.White.copy(alpha = 0.9f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (isSelected) Color.White.copy(alpha = 0.92f) else PatientNavy.copy(alpha = 0.72f),
+                                    fontSize = 12.5.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
-                                Spacer(modifier = Modifier.height(2.dp))
+                                Spacer(modifier = Modifier.height(3.dp))
                                 Text(
                                     text = shortDate,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
-                                    fontWeight = FontWeight.Bold
+                                    color = if (isSelected) Color.White else PatientNavy,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.ExtraBold
                                 )
+                            }
+                            if (isSelected) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .offset(x = 4.dp, y = (-6).dp)
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(PatientEmeraldBright)
+                                        .border(2.dp, Color.White, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(13.dp))
+                                }
                             }
                         }
                     }
                 }
+            }
 
-                HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+            // 5. Select Time Slot 3D Card (15-min intervals till 10:00 PM, 2-Column Pill Grid — Image 7)
+            PatientGlassCard3D(modifier = Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Schedule, null, tint = PatientNavy, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
                     Column {
-                        Text(
-                            text = "Select Time Slot",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Text("Select Time Slot", color = PatientNavy, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
                         Text(
                             text = "15-min intervals (till 10:00 PM) • ${filteredSlots.size} slots",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = PatientNavy.copy(alpha = 0.68f),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
                         )
                     }
                 }
@@ -406,20 +640,27 @@ fun AppointmentBookingScreen(
                         "Evening" to "Evening (5–10 PM)"
                     )
                     items(sessions) { (key, label) ->
-                        FilterChip(
-                            selected = sessionFilter == key,
+                        val active = sessionFilter == key
+                        Surface(
                             onClick = { sessionFilter = key },
-                            label = { Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MediTealSoft,
-                                selectedLabelColor = MediTealDark
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (active) PatientMintChip else Color(0xFFF3F8FF),
+                            border = BorderStroke(1.dp, if (active) PatientEmerald else Color(0xFFD6E4F7))
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (active) PatientEmeraldDark else PatientNavy,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                             )
-                        )
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(10.dp))
 
-                filteredSlots.chunked(2).forEach { rowSlots ->
+                displayedSlots.chunked(2).forEach { rowSlots ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -428,46 +669,83 @@ fun AppointmentBookingScreen(
                     ) {
                         rowSlots.forEach { slot ->
                             val isSelected = selectedSlot == slot
-                            Surface(
-                                onClick = { selectedSlot = slot },
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (isSelected) MediTeal else MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(
-                                    width = if (isSelected) 2.dp else 1.dp,
-                                    color = if (isSelected) MediTeal else MaterialTheme.colorScheme.outlineVariant
-                                ),
+                            val slotShape = RoundedCornerShape(24.dp)
+                            Row(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .heightIn(min = 50.dp)
-                                    .testTag("booking_slot_${slot.replace(" ", "_").replace(":", "")}")
-                            ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp)
-                                ) {
-                                    Text(
-                                        text = slot,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                        color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1
+                                    .heightIn(min = 46.dp)
+                                    .shadow(if (isSelected) 8.dp else 2.dp, slotShape, spotColor = PatientEmerald.copy(alpha = 0.35f))
+                                    .clip(slotShape)
+                                    .background(
+                                        if (isSelected) Brush.horizontalGradient(listOf(PatientEmeraldBright, PatientEmeraldDark))
+                                        else Brush.horizontalGradient(listOf(Color.White, Color(0xFFF8FBFF)))
                                     )
+                                    .border(1.2.dp, if (isSelected) Color.White.copy(alpha = 0.55f) else Color(0xFFD5E4F7), slotShape)
+                                    .clickable { selectedSlot = slot }
+                                    .padding(horizontal = 10.dp, vertical = 10.dp)
+                                    .testTag("booking_slot_${slot.replace(" ", "_").replace(":", "")}"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Text(
+                                    text = slot,
+                                    color = if (isSelected) Color.White else PatientNavy,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (isSelected) {
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .size(18.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.White),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Filled.Check, null, tint = PatientEmeraldDark, modifier = Modifier.size(12.dp))
+                                    }
                                 }
                             }
                         }
-                        if (rowSlots.size == 1) {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
+                        if (rowSlots.size == 1) Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+
+                if (filteredSlots.size > 6) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { expandAllSlots = !expandAllSlots }
+                            .padding(vertical = 6.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (expandAllSlots) "Show Fewer Slots" else "More Slots (${filteredSlots.size - 6} more till 10 PM)",
+                            color = PatientNavy,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = if (expandAllSlots) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = PatientNavy,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
             }
-
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
         }
     }
 }
 
-// Screen 9: Appointment Confirmation
+// Screen 9: Glossy 3D Appointment Confirmation (Matches Reference Image 8)
 @Composable
 fun AppointmentConfirmationScreen(
     appointment: Appointment,
@@ -478,60 +756,17 @@ fun AppointmentConfirmationScreen(
     onGoToAppointments: () -> Unit,
     onGoDashboard: () -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .verticalScroll(rememberScrollState())
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Box(
-            modifier = Modifier
-                .size(80.dp)
-                .clip(CircleShape)
-                .background(MediSuccessBg),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(Icons.Filled.CheckCircle, contentDescription = "Confirmed", tint = MediSuccess, modifier = Modifier.size(48.dp))
-        }
-        Spacer(modifier = Modifier.height(16.dp))
-        Text("Appointment Confirmed!", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            "Your digital OPD token has been issued and saved locally.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(modifier = Modifier.height(20.dp))
+    val context = LocalContext.current
+    var bounceStarted by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { bounceStarted = true }
+    val checkScale by animateFloatAsState(
+        targetValue = if (bounceStarted) 1f else 0.35f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+        label = "confirm_check_bounce"
+    )
 
-        MediCareCard(modifier = Modifier.fillMaxWidth().widthIn(max = 500.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text("OPD Token Number", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(appointment.tokenNumber, style = MaterialTheme.typography.headlineMedium, color = MediTeal, fontWeight = FontWeight.Bold)
-                }
-                StatusPill("Confirmed", MediSuccessBg, MediSuccess)
-            }
-            HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
-            KeyValueRow("Appointment ID", appointment.id, boldValue = true)
-            KeyValueRow("Doctor", appointment.doctorName)
-            KeyValueRow("Specialization", appointment.doctorSpecialization)
-            KeyValueRow("Patient", "${appointment.patientName} (${appointment.patientRelation})")
-            KeyValueRow("Date & Time", "${appointment.date} • ${appointment.timeSlot}")
-            KeyValueRow("Room", appointment.roomNumber)
-            KeyValueRow("Fee", formatInr(appointment.feeInr), valueColor = MediTeal, boldValue = true)
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-        val confirmAlertMessage = PatientAlertDispatcher.buildTokenAlertMessage(
+    val confirmAlertMessage = remember(appointment) {
+        PatientAlertDispatcher.buildTokenAlertMessage(
             patientName = appointment.patientName,
             tokenNumber = appointment.tokenNumber,
             doctorName = appointment.doctorName,
@@ -540,42 +775,396 @@ fun AppointmentConfirmationScreen(
             timeSlot = appointment.timeSlot,
             estimatedWaitMins = appointment.estimatedWaitMins
         )
-        PatientAlertActionRow(
-            featureConfig = featureConfig,
-            recipientPhone = patientPhone,
-            messageText = confirmAlertMessage,
-            whatsAppLabel = "WhatsApp Token",
-            smsLabel = "SMS Token",
-            tagPrefix = "confirm_token",
-            onFeedback = onActionFeedback,
-            modifier = Modifier.widthIn(max = 500.dp)
-        )
+    }
 
-        Spacer(modifier = Modifier.height(16.dp))
-        Button(
-            onClick = onViewOpdToken,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth().height(52.dp).testTag("confirmation_view_token_button")
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 520.dp)
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Icon(Icons.Filled.ConfirmationNumber, contentDescription = null)
-            Spacer(modifier = Modifier.width(8.dp))
-            Text("View Digital OPD Token")
+            // Animated Glowing Green Check + Confetti Burst (Image 8)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(112.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val cx = size.width / 2f
+                    val cy = size.height / 2f
+                    val pieces = listOf(
+                        Triple(Offset(cx - 108f, cy - 32f), Color(0xFF2563EB), 24f),
+                        Triple(Offset(cx - 78f, cy - 48f), Color(0xFFF97316), -20f),
+                        Triple(Offset(cx - 120f, cy + 18f), Color(0xFF22C55E), 35f),
+                        Triple(Offset(cx - 88f, cy + 42f), Color(0xFFEAB308), -15f),
+                        Triple(Offset(cx + 82f, cy - 42f), Color(0xFF84CC16), 28f),
+                        Triple(Offset(cx + 114f, cy - 18f), Color(0xFF2563EB), -30f),
+                        Triple(Offset(cx + 96f, cy + 32f), Color(0xFFF97316), 18f),
+                        Triple(Offset(cx + 68f, cy + 46f), Color(0xFF38BDF8), -22f)
+                    )
+                    pieces.forEach { (pos, color, deg) ->
+                        rotate(degrees = deg, pivot = pos) {
+                            drawRect(color = color, topLeft = pos, size = Size(14f, 8f))
+                        }
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(92.dp)
+                        .scale(checkScale)
+                        .clip(CircleShape)
+                        .background(PatientEmeraldBright.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(72.dp)
+                            .shadow(14.dp, CircleShape, spotColor = PatientEmeraldBright)
+                            .clip(CircleShape)
+                            .background(Brush.verticalGradient(listOf(Color(0xFF34D399), PatientEmerald, PatientEmeraldDark)))
+                            .border(3.dp, Color.White, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Filled.Check, contentDescription = "Confirmed", tint = Color.White, modifier = Modifier.size(42.dp))
+                    }
+                }
+            }
+
+            Text(
+                text = "Appointment Confirmed!",
+                color = PatientEmeraldDark,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.ExtraBold,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Your digital OPD token has been issued\nand saved locally.",
+                color = PatientNavy.copy(alpha = 0.78f),
+                fontSize = 13.5.sp,
+                lineHeight = 18.sp,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // 3D Confirmation Ticket Card with Curved Green Top-Right Ribbon (Image 8)
+            val ticketShape = RoundedCornerShape(24.dp)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .shadow(14.dp, ticketShape, ambientColor = PatientCyanGlow.copy(alpha = 0.3f), spotColor = PatientRoyalBlue.copy(alpha = 0.22f))
+                    .clip(ticketShape)
+                    .background(Color.White.copy(alpha = 0.96f))
+                    .border(1.4.dp, Color.White, ticketShape)
+            ) {
+                // Top-right green Confirmed ribbon
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .clip(RoundedCornerShape(bottomStart = 24.dp, topEnd = 24.dp))
+                        .background(Brush.horizontalGradient(listOf(PatientEmeraldBright, PatientEmeraldDark)))
+                        .padding(horizontal = 16.dp, vertical = 9.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(Color.White),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Filled.Check, null, tint = PatientEmeraldDark, modifier = Modifier.size(12.dp))
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Confirmed", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    // Token Header Row
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(top = 6.dp, end = 104.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(PatientSkyTile),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Filled.ConfirmationNumber, null, tint = PatientRoyalBlue, modifier = Modifier.size(28.dp))
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text("OPD Token Number", color = PatientNavy.copy(alpha = 0.68f), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = PatientMintChip.copy(alpha = 0.65f)
+                            ) {
+                                Text(
+                                    text = appointment.tokenNumber,
+                                    color = PatientNavy,
+                                    fontSize = 23.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = Color(0xFFE2E8F0))
+
+                    // 2-Column Icon Detail Grid (Image 8)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ConfirmationDetailCell(
+                            icon = Icons.Filled.Badge,
+                            iconTint = PatientEmerald,
+                            iconBg = PatientMintTile,
+                            label = "Appointment ID",
+                            value = appointment.id,
+                            modifier = Modifier.weight(1f)
+                        )
+                        ConfirmationDetailCell(
+                            icon = Icons.Filled.Person,
+                            iconTint = PatientEmerald,
+                            iconBg = PatientMintTile,
+                            label = "Patient",
+                            value = "${appointment.patientName} (${appointment.patientRelation})",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ConfirmationDetailCell(
+                            icon = Icons.Filled.MedicalServices,
+                            iconTint = PatientEmeraldDark,
+                            iconBg = PatientSkyTile,
+                            label = "Doctor",
+                            value = appointment.doctorName,
+                            modifier = Modifier.weight(1f)
+                        )
+                        ConfirmationDetailCell(
+                            icon = Icons.Filled.CalendarMonth,
+                            iconTint = PatientEmeraldDark,
+                            iconBg = PatientMintTile,
+                            label = "Date & Time",
+                            value = "${appointment.date}\n${appointment.timeSlot}",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    ConfirmationDetailCell(
+                        icon = Icons.Filled.Star,
+                        iconTint = Color(0xFFF59E0B),
+                        iconBg = Color(0xFFFEF3C7),
+                        label = "Specialization",
+                        value = appointment.doctorSpecialization,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    HorizontalDivider(color = Color(0xFFE2E8F0))
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ConfirmationDetailCell(
+                            icon = Icons.Filled.MeetingRoom,
+                            iconTint = PatientRoyalBlue,
+                            iconBg = PatientSkyTile,
+                            label = "Room",
+                            value = appointment.roomNumber,
+                            modifier = Modifier.weight(1f)
+                        )
+                        ConfirmationDetailCell(
+                            icon = Icons.Filled.Payments,
+                            iconTint = PatientEmeraldDark,
+                            iconBg = PatientMintTile,
+                            label = "Fee",
+                            value = formatInr(appointment.feeInr),
+                            valueColor = PatientEmeraldDark,
+                            isLargeValue = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Side-by-Side Glossy WhatsApp Token & SMS Token Pills (Image 8)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    onClick = {
+                        PatientAlertDispatcher.launchWhatsApp(context, patientPhone, confirmAlertMessage, featureConfig)
+                            .onSuccess { onActionFeedback(it) }
+                            .onFailure { onActionFeedback(it.message ?: "WhatsApp not installed") }
+                    },
+                    shape = RoundedCornerShape(18.dp),
+                    color = Color(0xFFD6FBE8),
+                    border = BorderStroke(1.2.dp, Color(0xFF6EE7B7)),
+                    shadowElevation = 5.dp,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(50.dp)
+                        .testTag("confirm_token_whatsapp_btn")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(horizontal = 10.dp)
+                    ) {
+                        Icon(Icons.Filled.Chat, null, tint = PatientEmeraldDark, modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("WhatsApp Token", color = PatientEmeraldDark, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                    }
+                }
+                Surface(
+                    onClick = {
+                        PatientAlertDispatcher.launchSms(context, patientPhone, confirmAlertMessage, featureConfig)
+                            .onSuccess { onActionFeedback(it) }
+                            .onFailure { onActionFeedback(it.message ?: "No SMS app found") }
+                    },
+                    shape = RoundedCornerShape(18.dp),
+                    color = Color(0xFFE3F2FF),
+                    border = BorderStroke(1.2.dp, Color(0xFF93C5FD)),
+                    shadowElevation = 5.dp,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(50.dp)
+                        .testTag("confirm_token_sms_btn")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(horizontal = 10.dp)
+                    ) {
+                        Icon(Icons.Filled.Sms, null, tint = PatientRoyalBlue, modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("SMS Token", color = PatientRoyalBlue, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Dark-Emerald View Digital OPD Token CTA (Image 8)
+            PatientGlossyGreenButton(
+                text = "View Digital OPD Token",
+                leadingIcon = Icons.Filled.ConfirmationNumber,
+                trailingIcon = Icons.Filled.ChevronRight,
+                darkStyle = true,
+                height = 54.dp,
+                onClick = onViewOpdToken,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("confirmation_view_token_button")
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Outlined Go to My Appointments Button
+            Surface(
+                onClick = onGoToAppointments,
+                shape = RoundedCornerShape(24.dp),
+                color = Color.White.copy(alpha = 0.92f),
+                border = BorderStroke(1.4.dp, PatientEmeraldDark.copy(alpha = 0.6f)),
+                shadowElevation = 4.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(Icons.Filled.Home, null, tint = PatientEmeraldDark, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Go to My Appointments", color = PatientNavy, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Soft Pill Back to Dashboard
+            Surface(
+                onClick = onGoDashboard,
+                shape = RoundedCornerShape(22.dp),
+                color = Color.White.copy(alpha = 0.8f),
+                border = BorderStroke(1.dp, Color.White),
+                modifier = Modifier.height(42.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(12.dp)
+                            .clip(CircleShape)
+                            .background(PatientEmerald)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Back to Dashboard", color = PatientNavy, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+                }
+            }
         }
-        Spacer(modifier = Modifier.height(10.dp))
-        OutlinedButton(
-            onClick = onGoToAppointments,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth().height(48.dp)
+
+        // Bottom Decorative Wave Footer with Hospital Sticker (Image 8)
+        PatientMedicalWaveFooter(showHospitalSticker = true)
+    }
+}
+
+@Composable
+private fun ConfirmationDetailCell(
+    icon: ImageVector,
+    iconTint: Color,
+    iconBg: Color,
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    valueColor: Color = PatientNavy,
+    isLargeValue: Boolean = false
+) {
+    Row(modifier = modifier, verticalAlignment = Alignment.Top) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(iconBg),
+            contentAlignment = Alignment.Center
         ) {
-            Text("Go to My Appointments")
+            Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(18.dp))
         }
-        TextButton(onClick = onGoDashboard) {
-            Text("Back to Dashboard")
+        Spacer(modifier = Modifier.width(8.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(label, color = PatientNavy.copy(alpha = 0.65f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                text = value,
+                color = valueColor,
+                fontSize = if (isLargeValue) 19.sp else 13.sp,
+                lineHeight = if (isLargeValue) 22.sp else 16.5.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
         }
     }
 }
 
-// Screen 10: My Appointments (Upcoming / Completed / Cancelled)
+// Screen 10: Glossy 3D My Appointments / Visits Screen (Matches Reference Image 6)
 @Composable
 fun MyAppointmentsScreen(
     uiState: MediCareUiState,
@@ -584,134 +1173,484 @@ fun MyAppointmentsScreen(
     onViewDetails: (String) -> Unit,
     onOpenToken: (String) -> Unit,
     onReschedule: (String, String, String) -> Unit,
-    onCancel: (String) -> Unit
+    onCancel: (String) -> Unit,
+    onOpenNotifications: () -> Unit = {},
+    onOpenProfile: () -> Unit = {}
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var cancelTarget by remember { mutableStateOf<Appointment?>(null) }
     var rescheduleTarget by remember { mutableStateOf<Appointment?>(null) }
 
     val tabs = listOf(
-        "Upcoming" to AppointmentStatus.UPCOMING,
-        "Completed" to AppointmentStatus.COMPLETED,
-        "Cancelled" to AppointmentStatus.CANCELLED
+        Triple("Upcoming", AppointmentStatus.UPCOMING, Triple(Icons.Filled.CalendarMonth, PatientRoyalBlue, PatientSkyTile)),
+        Triple("Completed", AppointmentStatus.COMPLETED, Triple(Icons.Filled.CheckCircle, PatientEmerald, PatientMintTile)),
+        Triple("Cancelled", AppointmentStatus.CANCELLED, Triple(Icons.Filled.Cancel, Color(0xFFEF4444), PatientRoseTile))
     )
     val filtered = uiState.appointments.filter { it.status == tabs[selectedTab].second }
 
-    Scaffold(
-        topBar = {
-            MediCareTopBar(
-                title = "My Appointments",
-                subtitle = "${uiState.appointments.size} total visits",
-                onMenuClick = onOpenDrawer
-            )
-        },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = onBookNew,
-                icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                text = { Text("Book New") },
-                containerColor = MediTeal,
-                contentColor = Color.White,
-                modifier = Modifier.testTag("appointments_book_fab")
-            )
-        }
-    ) { padding ->
-        Column(
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .background(MaterialTheme.colorScheme.background)
+                .background(Color.Transparent),
+            contentPadding = PaddingValues(bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            TabRow(selectedTabIndex = selectedTab) {
-                tabs.forEachIndexed { idx, (label, status) ->
-                    val count = uiState.appointments.count { it.status == status }
-                    Tab(
-                        selected = selectedTab == idx,
-                        onClick = { selectedTab = idx },
-                        text = { Text("$label ($count)") }
-                    )
-                }
-            }
-
-            if (filtered.isEmpty()) {
-                EmptyStateView(
-                    title = "No ${tabs[selectedTab].first} Appointments",
-                    subtitle = "Book a specialist consultation at MediCare anytime.",
-                    icon = Icons.Outlined.EventBusy,
-                    actionLabel = "Find a Doctor",
-                    onAction = onBookNew
-                )
-            } else {
-                LazyColumn(
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+            // 1. Curved Blue-Teal-Green Hero Top Header (Image 6)
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(Color(0xFFC5F0FF), Color(0xFF47C5E8), Color(0xFF0A85B5), Color(0xFF0E9F72))
+                            )
+                        )
+                        .statusBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
                 ) {
-                    items(filtered, key = { it.id }) { apt ->
-                        MediCareCard(
-                            onClick = { onViewDetails(apt.id) },
-                            modifier = Modifier.fillMaxWidth()
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                DoctorAvatar(apt.doctorIsFemale, apt.doctorName, 54.dp)
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(apt.doctorName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                    Text("${apt.doctorSpecialization} • ${apt.id}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text("Patient: ${apt.patientName}", style = MaterialTheme.typography.labelSmall, color = MediTeal)
-                                }
-                                val (bg, fg) = when (apt.status) {
-                                    AppointmentStatus.UPCOMING -> MediSuccessBg to MediSuccess
-                                    AppointmentStatus.COMPLETED -> MediInfoBg to MediInfo
-                                    AppointmentStatus.CANCELLED -> MediDangerBg to MediDanger
-                                }
-                                StatusPill(apt.status.name.lowercase().replaceFirstChar { it.uppercase() }, bg, fg)
-                            }
-                            Spacer(modifier = Modifier.height(10.dp))
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
                             ) {
-                                Text("${apt.date} • ${apt.timeSlot}", style = MaterialTheme.typography.labelMedium)
-                                StatusPill("Token ${apt.tokenNumber}", MediTealSoft, MediTealDark)
-                            }
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(
-                                    onClick = { onViewDetails(apt.id) },
-                                    shape = RoundedCornerShape(10.dp),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) { Text("Details", style = MaterialTheme.typography.labelMedium) }
-
-                                if (apt.status == AppointmentStatus.UPCOMING) {
-                                    OutlinedButton(
-                                        onClick = { rescheduleTarget = apt },
-                                        shape = RoundedCornerShape(10.dp),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                        modifier = Modifier.weight(1f)
-                                    ) { Text("Reschedule", style = MaterialTheme.typography.labelMedium) }
-
-                                    Button(
-                                        onClick = { cancelTarget = apt },
-                                        colors = ButtonDefaults.buttonColors(containerColor = MediDangerBg, contentColor = MediDanger),
-                                        shape = RoundedCornerShape(10.dp),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                        modifier = Modifier.weight(1f)
-                                    ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
-                                } else if (apt.status == AppointmentStatus.COMPLETED) {
-                                    Button(
-                                        onClick = { onOpenToken(apt.id) },
-                                        shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier.weight(1f)
-                                    ) { Text("Token Slip") }
+                                if (onOpenDrawer != null) {
+                                    PatientHeaderCircleButton(
+                                        icon = Icons.Default.Menu,
+                                        contentDescription = "Open menu",
+                                        onClick = onOpenDrawer
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
                                 }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = buildAnnotatedString {
+                                            withStyle(SpanStyle(color = PatientNavy, fontWeight = FontWeight.ExtraBold)) {
+                                                append("My ")
+                                            }
+                                            withStyle(SpanStyle(color = PatientEmeraldDark, fontWeight = FontWeight.ExtraBold)) {
+                                                append("Appointments")
+                                            }
+                                        },
+                                        fontSize = 21.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "Manage your appointments easily",
+                                        color = PatientNavy.copy(alpha = 0.8f),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                            PatientNotificationAndAvatar(
+                                unreadCount = uiState.unreadNotificationCount.coerceAtLeast(3),
+                                onOpenNotifications = onOpenNotifications,
+                                onOpenProfile = onOpenProfile
+                            )
+                        }
+
+                        // Hero Illustration Row: 3D Calendar-Clock + "Your Health Our Priority" + Neon Heart-EKG
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.img_calendar_clock_3d),
+                                contentDescription = "Appointments Calendar",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(84.dp)
+                                    .shadow(10.dp, RoundedCornerShape(22.dp), spotColor = PatientRoyalBlue)
+                                    .clip(RoundedCornerShape(22.dp))
+                                    .border(1.5.dp, Color.White.copy(alpha = 0.8f), RoundedCornerShape(22.dp))
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = "Your Health",
+                                    color = Color.White,
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Text(
+                                    text = "Our Priority",
+                                    color = PatientGoldYellow,
+                                    fontSize = 19.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .width(86.dp)
+                                        .height(3.dp)
+                                        .clip(CircleShape)
+                                        .background(PatientGoldYellow)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .shadow(12.dp, CircleShape, spotColor = PatientCyanGlow)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF0A4B8C).copy(alpha = 0.55f))
+                                    .border(2.dp, PatientCyanGlow, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Filled.MonitorHeart, null, tint = Color(0xFF7DD3FC), modifier = Modifier.size(32.dp))
                             }
                         }
                     }
-                    item { Spacer(modifier = Modifier.height(72.dp)) }
+                }
+            }
+
+            // 2. Three Floating Glossy Stat/Filter Cards (Upcoming / Completed / Cancelled — Image 6)
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    tabs.forEachIndexed { idx, (label, status, visuals) ->
+                        val (icon, accent, tintBg) = visuals
+                        val count = uiState.appointments.count { it.status == status }
+                        val selected = selectedTab == idx
+                        val cardShape = RoundedCornerShape(18.dp)
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .shadow(
+                                    elevation = if (selected) 10.dp else 5.dp,
+                                    shape = cardShape,
+                                    spotColor = accent.copy(alpha = 0.3f)
+                                )
+                                .clip(cardShape)
+                                .background(
+                                    Brush.verticalGradient(listOf(Color.White, tintBg))
+                                )
+                                .border(
+                                    width = if (selected) 1.6.dp else 1.dp,
+                                    color = if (selected) accent else Color.White,
+                                    shape = cardShape
+                                )
+                                .clickable { selectedTab = idx }
+                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(accent.copy(alpha = 0.16f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(17.dp))
+                                }
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "$count",
+                                    color = PatientNavy,
+                                    fontSize = 19.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text(
+                                text = label,
+                                color = if (selected) accent else PatientNavy.copy(alpha = 0.82f),
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                            Spacer(modifier = Modifier.height(5.dp))
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.7f)
+                                    .height(3.dp)
+                                    .clip(CircleShape)
+                                    .background(if (selected) accent else Color.Transparent)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 3. Glossy 3D Appointment Cards (Matches Image 6)
+            if (filtered.isEmpty()) {
+                item {
+                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        EmptyStateView(
+                            title = "No ${tabs[selectedTab].first} Appointments",
+                            subtitle = "Book a specialist consultation at MediCare anytime.",
+                            icon = Icons.Outlined.EventBusy,
+                            actionLabel = "Find a Doctor",
+                            onAction = onBookNew
+                        )
+                    }
+                }
+            } else {
+                items(filtered, key = { it.id }) { apt ->
+                    val (statusBg, statusFg) = when (apt.status) {
+                        AppointmentStatus.UPCOMING -> PatientMintChip to PatientEmeraldDark
+                        AppointmentStatus.COMPLETED -> PatientSkyTile to PatientRoyalBlue
+                        AppointmentStatus.CANCELLED -> PatientRoseTile to Color(0xFFDC2626)
+                    }
+                    PatientGlassCard3D(
+                        onClick = { onViewDetails(apt.id) },
+                        contentPadding = PaddingValues(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                    ) {
+                        // Top Row: 3 Blue Accent Dots + Status Pill
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                repeat(3) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(5.dp)
+                                            .clip(CircleShape)
+                                            .background(PatientRoyalBlue.copy(alpha = 0.65f))
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = statusBg,
+                                border = BorderStroke(1.dp, statusFg.copy(alpha = 0.2f))
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = when (apt.status) {
+                                            AppointmentStatus.UPCOMING -> Icons.Filled.Schedule
+                                            AppointmentStatus.COMPLETED -> Icons.Filled.CheckCircle
+                                            AppointmentStatus.CANCELLED -> Icons.Filled.Cancel
+                                        },
+                                        contentDescription = null,
+                                        tint = statusFg,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = apt.status.name.lowercase().replaceFirstChar { it.uppercase() },
+                                        color = statusFg,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        // Doctor Portrait + Details Column
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.width(84.dp)
+                            ) {
+                                Box(modifier = Modifier.size(76.dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(72.dp)
+                                            .shadow(6.dp, RoundedCornerShape(18.dp), spotColor = PatientCyanGlow.copy(alpha = 0.35f))
+                                            .clip(RoundedCornerShape(18.dp))
+                                            .background(PatientSkyTile)
+                                            .border(2.dp, Color.White, RoundedCornerShape(18.dp))
+                                    ) {
+                                        DoctorAvatar(apt.doctorIsFemale, apt.doctorName, 72.dp)
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .size(15.dp)
+                                            .clip(CircleShape)
+                                            .background(PatientEmeraldBright)
+                                            .border(2.dp, Color.White, CircleShape)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = PatientSkyTile
+                                ) {
+                                    Text(
+                                        text = apt.doctorSpecialization,
+                                        color = PatientNavy,
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.width(12.dp))
+
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = apt.doctorName,
+                                        color = PatientNavy,
+                                        fontSize = 17.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Icon(Icons.Filled.Verified, contentDescription = "Verified", tint = PatientVerifiedBlue, modifier = Modifier.size(17.dp))
+                                }
+                                Text(
+                                    text = apt.doctorSpecialization,
+                                    color = PatientNavy.copy(alpha = 0.72f),
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Filled.Badge, null, tint = PatientNavy, modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(apt.id, color = PatientNavy, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Filled.Person, null, tint = PatientNavy, modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = buildAnnotatedString {
+                                            withStyle(SpanStyle(color = PatientNavy.copy(alpha = 0.75f), fontWeight = FontWeight.Medium)) {
+                                                append("Patient: ")
+                                            }
+                                            withStyle(SpanStyle(color = PatientEmeraldDark, fontWeight = FontWeight.ExtraBold)) {
+                                                append(apt.patientName)
+                                            }
+                                        },
+                                        fontSize = 12.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(vertical = 4.dp),
+                                    color = Color(0xFFE2E8F0)
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Outlined.CalendarToday, null, tint = PatientNavy, modifier = Modifier.size(13.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(apt.date, color = PatientNavy, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Outlined.Schedule, null, tint = PatientNavy, modifier = Modifier.size(13.dp))
+                                        Spacer(modifier = Modifier.width(3.dp))
+                                        Text(apt.timeSlot, color = PatientNavy, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        // 3 Pastel Glossy Action Pills: Details / Reschedule / Cancel (Image 6)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            PastelAppointmentActionPill(
+                                label = "Details",
+                                icon = Icons.Filled.Description,
+                                bg = PatientSkyTile,
+                                border = Color(0xFF93C5FD),
+                                fg = PatientRoyalBlue,
+                                onClick = { onViewDetails(apt.id) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (apt.status == AppointmentStatus.UPCOMING) {
+                                PastelAppointmentActionPill(
+                                    label = "Reschedule",
+                                    icon = Icons.Filled.Sync,
+                                    bg = PatientLavenderTile,
+                                    border = Color(0xFFD8B4FE),
+                                    fg = Color(0xFF5B21B6),
+                                    onClick = { rescheduleTarget = apt },
+                                    modifier = Modifier.weight(1.15f)
+                                )
+                                PastelAppointmentActionPill(
+                                    label = "Cancel",
+                                    icon = Icons.Filled.Cancel,
+                                    bg = PatientRoseTile,
+                                    border = Color(0xFFFCA5A5),
+                                    fg = Color(0xFFDC2626),
+                                    onClick = { cancelTarget = apt },
+                                    modifier = Modifier.weight(0.95f)
+                                )
+                            } else {
+                                PastelAppointmentActionPill(
+                                    label = "Token Slip",
+                                    icon = Icons.Filled.ConfirmationNumber,
+                                    bg = PatientMintTile,
+                                    border = Color(0xFF6EE7B7),
+                                    fg = PatientEmeraldDark,
+                                    onClick = { onOpenToken(apt.id) },
+                                    modifier = Modifier.weight(1.2f)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
+
+        // Floating Dark-Emerald "+ Book New Appointment >" Pill CTA above Bottom Bar (Image 6)
+        PatientGlossyGreenButton(
+            text = "Book New Appointment",
+            leadingIcon = Icons.Filled.AddCircle,
+            trailingIcon = Icons.Filled.ChevronRight,
+            darkStyle = true,
+            height = 52.dp,
+            onClick = onBookNew,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 28.dp, vertical = 14.dp)
+                .fillMaxWidth()
+                .testTag("appointments_book_fab")
+        )
     }
 
     cancelTarget?.let { apt ->
@@ -739,6 +1678,44 @@ fun MyAppointmentsScreen(
                 rescheduleTarget = null
             }
         )
+    }
+}
+
+@Composable
+private fun PastelAppointmentActionPill(
+    label: String,
+    icon: ImageVector,
+    bg: Color,
+    border: Color,
+    fg: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        color = bg,
+        border = BorderStroke(1.dp, border),
+        shadowElevation = 3.dp,
+        modifier = modifier.height(38.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(horizontal = 6.dp)
+        ) {
+            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(14.dp))
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+                text = label,
+                color = fg,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 

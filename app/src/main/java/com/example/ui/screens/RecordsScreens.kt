@@ -1,11 +1,17 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -16,13 +22,21 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.*
 import com.example.ui.components.*
@@ -32,7 +46,7 @@ import com.example.util.SavedPdfResult
 import com.example.viewmodel.MediCareUiState
 import kotlinx.coroutines.launch
 
-// Screen 14: Medical Records (4 Tabs + Prescription Image Upload + Real PDF Download/Open)
+// Screen 14: Glossy 3D Medical Records Archive (Matches Reference Image 9)
 @Composable
 fun MedicalRecordsScreen(
     uiState: MediCareUiState,
@@ -45,236 +59,547 @@ fun MedicalRecordsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var selectedTab by remember { mutableIntStateOf(0) }
-    val tabs = listOf("Prescriptions", "Lab Reports", "Discharge", "History")
+    val tabs = listOf(
+        Triple("Prescriptions", Icons.Filled.Medication, PatientEmerald),
+        Triple("Lab Reports", Icons.Filled.Biotech, PatientRoyalBlue),
+        Triple("Discharge", Icons.Filled.Description, PatientEmeraldDark),
+        Triple("History", Icons.Filled.History, Color(0xFF7C3AED))
+    )
 
     var showUploadDialog by remember { mutableStateOf(false) }
     var activePdfResult by remember { mutableStateOf<SavedPdfResult?>(null) }
     var generatingPdfId by remember { mutableStateOf<String?>(null) }
 
-    Scaffold(
-        topBar = {
-            MediCareTopBar(
-                title = "Medical Records",
-                subtitle = "Verified digital health archive",
-                onMenuClick = onOpenDrawer
-            )
-        }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .background(MaterialTheme.colorScheme.background)
-        ) {
-            ScrollableTabRow(selectedTabIndex = selectedTab, edgePadding = 12.dp) {
-                tabs.forEachIndexed { idx, label ->
-                    Tab(
-                        selected = selectedTab == idx,
-                        onClick = { selectedTab = idx },
-                        text = { Text(label) }
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Transparent),
+        contentPadding = PaddingValues(bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // 1. Top Header (Image 9: Circle Button + "Medical Records / Your Health Records Archive" + EKG Heart-Plus Emblem)
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(start = 16.dp, end = 16.dp, top = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    if (onOpenDrawer != null) {
+                        PatientHeaderCircleButton(
+                            icon = Icons.Default.Menu,
+                            contentDescription = "Open menu",
+                            onClick = onOpenDrawer
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Medical Records",
+                            color = PatientNavy,
+                            fontSize = 23.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Your Health Records Archive",
+                            color = PatientNavy.copy(alpha = 0.72f),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.MonitorHeart,
+                        contentDescription = null,
+                        tint = PatientEmeraldBright,
+                        modifier = Modifier.size(28.dp)
                     )
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .shadow(10.dp, CircleShape, spotColor = PatientEmeraldBright.copy(alpha = 0.6f))
+                            .clip(CircleShape)
+                            .background(Brush.linearGradient(listOf(PatientEmeraldBright, PatientEmeraldDark)))
+                            .border(2.dp, Color.White, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Favorite,
+                            contentDescription = "Health Archive",
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                 }
             }
+        }
 
-            LazyColumn(
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+        // 2. Floating Glossy Pill Filter Tabs (Prescriptions / Lab Reports / Discharge / History — Image 9)
+        item {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                when (selectedTab) {
-                    0 -> {
-                        item {
-                            MediCareCard(
-                                containerColor = MediTealSoft,
+                itemsIndexed(tabs) { idx, (label, icon, accent) ->
+                    val selected = selectedTab == idx
+                    val pillShape = RoundedCornerShape(24.dp)
+                    Row(
+                        modifier = Modifier
+                            .shadow(
+                                elevation = if (selected) 9.dp else 4.dp,
+                                shape = pillShape,
+                                spotColor = if (selected) PatientEmerald.copy(alpha = 0.45f) else PatientRoyalBlue.copy(alpha = 0.14f)
+                            )
+                            .clip(pillShape)
+                            .background(
+                                if (selected) Brush.horizontalGradient(listOf(PatientEmeraldBright, PatientEmeraldDark))
+                                else Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.96f), Color(0xFFF3F8FF)))
+                            )
+                            .border(1.2.dp, if (selected) Color.White.copy(alpha = 0.6f) else Color.White, pillShape)
+                            .clickable { selectedTab = idx }
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = if (selected) Color.White else accent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = label,
+                            color = if (selected) Color.White else PatientNavy,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+
+        when (selectedTab) {
+            0 -> {
+                // 3. Dashed-Border Mint-Aqua Upload Prescription Image Card (Image 9 + Nano Banana 3D Folder)
+                item {
+                    val cardShape = RoundedCornerShape(22.dp)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .shadow(10.dp, cardShape, spotColor = PatientEmerald.copy(alpha = 0.25f))
+                            .clip(cardShape)
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(Color(0xFFE9FFF7), Color(0xFFD6F7F2), Color(0xFFC5F4E6))
+                                )
+                            )
+                            .drawBehind {
+                                drawRoundRect(
+                                    color = PatientEmerald.copy(alpha = 0.45f),
+                                    cornerRadius = CornerRadius(22.dp.toPx(), 22.dp.toPx()),
+                                    style = Stroke(
+                                        width = 1.6.dp.toPx(),
+                                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
+                                    )
+                                )
+                            }
+                            .clickable { showUploadDialog = true }
+                            .padding(14.dp)
+                            .testTag("patient_open_rx_upload_card")
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.img_rx_folder_upload_3d),
+                                contentDescription = "Upload Prescription",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(72.dp)
+                                    .shadow(6.dp, RoundedCornerShape(16.dp), spotColor = PatientRoyalBlue.copy(alpha = 0.35f))
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .border(1.2.dp, Color.White, RoundedCornerShape(16.dp))
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Upload Prescription Image",
+                                    color = PatientEmeraldDark,
+                                    fontSize = 15.5.sp,
+                                    lineHeight = 19.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    text = "Attach paper or clinic prescription photo to your records",
+                                    color = PatientNavy.copy(alpha = 0.78f),
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 15.sp
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            PatientGlossyGreenButton(
+                                text = "Upload",
+                                leadingIcon = Icons.Filled.FileUpload,
+                                trailingIcon = null,
+                                darkStyle = true,
+                                height = 42.dp,
                                 onClick = { showUploadDialog = true },
+                                modifier = Modifier.testTag("patient_upload_rx_button")
+                            )
+                        }
+                    }
+                }
+
+                // 4. Glossy 3D Prescription Cards (Image 9)
+                items(uiState.prescriptions, key = { it.id }) { rx ->
+                    PatientGlassCard3D(
+                        onClick = { onViewPrescription(rx.id) },
+                        contentPadding = PaddingValues(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = PatientMintChip
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    ) {
+                                        Icon(Icons.Filled.MedicalServices, null, tint = PatientEmeraldDark, modifier = Modifier.size(14.dp))
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text("Prescription", color = PatientEmeraldDark, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                                    }
+                                }
+                                if (rx.imagePath.isNotBlank()) {
+                                    Surface(shape = RoundedCornerShape(16.dp), color = PatientSkyTile) {
+                                        Text(
+                                            text = "Photo",
+                                            color = PatientRoyalBlue,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = Color(0xFFF1F5F9),
+                                border = BorderStroke(1.dp, Color.White)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                ) {
+                                    Icon(Icons.Filled.CalendarMonth, null, tint = PatientRoyalBlue, modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(rx.date, color = PatientNavy, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        // 3D Rx Document Icon + Title / Doctor / Diagnosis
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(modifier = Modifier.size(66.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(60.dp)
+                                        .shadow(5.dp, RoundedCornerShape(16.dp), spotColor = PatientRoyalBlue.copy(alpha = 0.25f))
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(Brush.verticalGradient(listOf(Color(0xFFF3F6FF), Color(0xFFE0EAFF))))
+                                        .border(1.2.dp, Color.White, RoundedCornerShape(16.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text("Rx", color = PatientRoyalBlue, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                                        Box(
+                                            modifier = Modifier
+                                                .width(26.dp)
+                                                .height(3.dp)
+                                                .clip(CircleShape)
+                                                .background(PatientRoyalBlue.copy(alpha = 0.35f))
+                                        )
+                                    }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(PatientEmeraldBright)
+                                        .border(2.dp, Color.White, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(13.dp))
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    text = rx.title,
+                                    color = PatientNavy,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = rx.doctorName,
+                                        color = PatientEmeraldDark,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Icon(Icons.Filled.Verified, contentDescription = "Verified", tint = PatientVerifiedBlue, modifier = Modifier.size(15.dp))
+                                }
+                                Text(
+                                    text = "Diagnosis: ${rx.diagnosis}",
+                                    color = PatientNavy.copy(alpha = 0.72f),
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = PatientNavy, modifier = Modifier.size(22.dp))
+                        }
+
+                        if (rx.imagePath.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            LocalPrescriptionImage(
+                                imagePath = rx.imagePath,
+                                contentDescription = "Prescription photo for ${rx.title}",
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .testTag("patient_open_rx_upload_card")
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                        Icon(Icons.Filled.AddPhotoAlternate, contentDescription = null, tint = MediTealDark, modifier = Modifier.size(28.dp))
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Column {
-                                            Text("Upload Prescription Image", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MediTealDark)
-                                            Text("Attach paper or clinic prescription photo to your records", style = MaterialTheme.typography.bodySmall, color = MediNavy)
-                                        }
-                                    }
-                                    Button(
-                                        onClick = { showUploadDialog = true },
-                                        shape = RoundedCornerShape(12.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = MediTeal),
-                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                        modifier = Modifier.testTag("patient_upload_rx_button")
-                                    ) {
-                                        Text("Upload", fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                            }
+                                    .height(140.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                            )
                         }
 
-                        items(uiState.prescriptions, key = { it.id }) { rx ->
-                            MediCareCard(
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        // Bottom 2 Buttons: Dark-Emerald View Rx + Crisp White Outlined PDF (Image 9)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            PatientGlossyGreenButton(
+                                text = "View Rx",
+                                leadingIcon = Icons.Filled.Visibility,
+                                trailingIcon = null,
+                                darkStyle = true,
+                                height = 44.dp,
                                 onClick = { onViewPrescription(rx.id) },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        StatusPill("Prescription", MediTealSoft, MediTealDark)
-                                        if (rx.imagePath.isNotBlank()) {
-                                            StatusPill("Photo Attached", MediSuccessBg, MediSuccess)
-                                        }
-                                    }
-                                    Text(rx.date, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(rx.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Text("${rx.doctorName} • ${rx.department}", style = MaterialTheme.typography.bodySmall, color = MediTeal)
-                                Text("Diagnosis: ${rx.diagnosis}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                if (rx.imagePath.isNotBlank()) {
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    LocalPrescriptionImage(
-                                        imagePath = rx.imagePath,
-                                        contentDescription = "Prescription photo for ${rx.title}",
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(140.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(12.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Button(
-                                        onClick = { onViewPrescription(rx.id) },
-                                        shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier.weight(1f)
-                                    ) { Text("View Rx") }
-                                    OutlinedButton(
-                                        onClick = {
-                                            generatingPdfId = rx.id
-                                            scope.launch {
-                                                val res = PrescriptionPdfHelper.generatePatientPrescriptionPdf(context, rx)
-                                                generatingPdfId = null
-                                                res.onSuccess { saved ->
-                                                    onActionFeedback(
-                                                        if (saved.savedToPublicDownloads) "PDF saved to Downloads/MediCare/${saved.fileName}"
-                                                        else "PDF ready: ${saved.fileName}"
-                                                    )
-                                                    activePdfResult = saved
-                                                }.onFailure { err ->
-                                                    onActionFeedback("PDF error: ${err.localizedMessage ?: "Failed to generate PDF"}")
-                                                }
+                                modifier = Modifier.weight(1f)
+                            )
+                            Surface(
+                                onClick = {
+                                    if (generatingPdfId != rx.id) {
+                                        generatingPdfId = rx.id
+                                        scope.launch {
+                                            val res = PrescriptionPdfHelper.generatePatientPrescriptionPdf(context, rx)
+                                            generatingPdfId = null
+                                            res.onSuccess { saved ->
+                                                onActionFeedback(
+                                                    if (saved.savedToPublicDownloads) "PDF saved to Downloads/MediCare/${saved.fileName}"
+                                                    else "PDF ready: ${saved.fileName}"
+                                                )
+                                                activePdfResult = saved
+                                            }.onFailure { err ->
+                                                onActionFeedback("PDF error: ${err.localizedMessage ?: "Failed to generate PDF"}")
                                             }
-                                        },
-                                        enabled = generatingPdfId != rx.id,
-                                        shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        if (generatingPdfId == rx.id) {
-                                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                        } else {
-                                            Icon(Icons.Outlined.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
                                         }
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("PDF")
                                     }
-                                }
-                            }
-                        }
-                    }
-
-                    1 -> {
-                        items(uiState.labReports, key = { it.id }) { lab ->
-                            MediCareCard(
-                                onClick = { onViewLabReport(lab.id) },
-                                modifier = Modifier.fillMaxWidth()
+                                },
+                                shape = RoundedCornerShape(22.dp),
+                                color = Color.White,
+                                border = BorderStroke(1.2.dp, Color(0xFFCBD5E1)),
+                                shadowElevation = 3.dp,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp)
                             ) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
                                 ) {
-                                    StatusPill(lab.status, MediSuccessBg, MediSuccess)
-                                    Text(lab.testDate, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(lab.testName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Text("${lab.labName} • Ordered by ${lab.orderedBy}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Spacer(modifier = Modifier.height(12.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Button(
-                                        onClick = { onViewLabReport(lab.id) },
-                                        shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier.weight(1f)
-                                    ) { Text("View Report") }
-                                    OutlinedButton(
-                                        onClick = { onActionFeedback("Opening ${lab.testName} report details") ; onViewLabReport(lab.id) },
-                                        shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier.weight(1f)
-                                    ) { Text("Open") }
-                                }
-                            }
-                        }
-                    }
-
-                    2 -> {
-                        items(uiState.dischargeSummaries, key = { it.id }) { ds ->
-                            MediCareCard(modifier = Modifier.fillMaxWidth()) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    StatusPill("Discharge Summary", MediInfoBg, MediInfo)
-                                    Text(ds.dischargeDate, style = MaterialTheme.typography.labelSmall)
-                                }
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(ds.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                KeyValueRow("Admission ID", ds.admissionId)
-                                KeyValueRow("Doctor", "${ds.doctorName} (${ds.department})")
-                                KeyValueRow("Diagnosis", ds.diagnosis)
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(ds.summaryNotes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text("Follow-Up: ${ds.followUpInstructions}", style = MaterialTheme.typography.bodySmall, color = MediTeal)
-                                Spacer(modifier = Modifier.height(10.dp))
-                                OutlinedButton(
-                                    onClick = { onActionFeedback("Discharge Summary ${ds.id} ready") },
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    if (generatingPdfId == rx.id) {
+                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color(0xFFEF4444))
+                                    } else {
+                                        Icon(Icons.Filled.PictureAsPdf, contentDescription = null, tint = Color(0xFFEF4444), modifier = Modifier.size(18.dp))
+                                    }
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Save Summary")
+                                    Text("PDF", color = PatientNavy, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
                                 }
-                            }
-                        }
-                    }
-
-                    3 -> {
-                        items(uiState.medicalHistory, key = { it.id }) { item ->
-                            MediCareCard(modifier = Modifier.fillMaxWidth()) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(item.condition, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                                    StatusPill(item.status, MediTealSoft, MediTealDark)
-                                }
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text("${item.diagnosedDate} • ${item.doctorName}", style = MaterialTheme.typography.bodySmall, color = MediTeal)
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(item.notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
                 }
             }
+
+            1 -> {
+                items(uiState.labReports, key = { it.id }) { lab ->
+                    PatientGlassCard3D(
+                        onClick = { onViewLabReport(lab.id) },
+                        contentPadding = PaddingValues(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(shape = RoundedCornerShape(16.dp), color = PatientLavenderTile) {
+                                Text(lab.status, color = Color(0xFF6D28D9), fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                            }
+                            Text(lab.testDate, color = PatientNavy.copy(alpha = 0.7f), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(lab.testName, color = PatientNavy, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("${lab.labName} • Ordered by ${lab.orderedBy}", color = PatientNavy.copy(alpha = 0.72f), fontSize = 12.5.sp)
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            PatientGlossyGreenButton(
+                                text = "View Report",
+                                leadingIcon = Icons.Filled.Visibility,
+                                trailingIcon = null,
+                                darkStyle = true,
+                                height = 42.dp,
+                                onClick = { onViewLabReport(lab.id) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            Surface(
+                                onClick = {
+                                    onActionFeedback("Opening ${lab.testName} report details")
+                                    onViewLabReport(lab.id)
+                                },
+                                shape = RoundedCornerShape(22.dp),
+                                color = Color.White,
+                                border = BorderStroke(1.2.dp, PatientRoyalBlue.copy(alpha = 0.4f)),
+                                modifier = Modifier
+                                    .weight(0.8f)
+                                    .height(42.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text("Open", color = PatientRoyalBlue, fontWeight = FontWeight.ExtraBold)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            2 -> {
+                items(uiState.dischargeSummaries, key = { it.id }) { ds ->
+                    PatientGlassCard3D(
+                        contentPadding = PaddingValues(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(shape = RoundedCornerShape(16.dp), color = PatientSkyTile) {
+                                Text("Discharge Summary", color = PatientRoyalBlue, fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                            }
+                            Text(ds.dischargeDate, color = PatientNavy.copy(alpha = 0.72f), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(ds.title, color = PatientNavy, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        KeyValueRow("Admission ID", ds.admissionId)
+                        KeyValueRow("Doctor", "${ds.doctorName} (${ds.department})")
+                        KeyValueRow("Diagnosis", ds.diagnosis)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(ds.summaryNotes, color = PatientNavy.copy(alpha = 0.75f), fontSize = 12.5.sp)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text("Follow-Up: ${ds.followUpInstructions}", color = PatientEmeraldDark, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                        Spacer(modifier = Modifier.height(10.dp))
+                        PatientGlossyGreenButton(
+                            text = "Save Summary",
+                            leadingIcon = Icons.Outlined.Download,
+                            trailingIcon = null,
+                            darkStyle = true,
+                            height = 42.dp,
+                            onClick = { onActionFeedback("Discharge Summary ${ds.id} ready") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+
+            3 -> {
+                items(uiState.medicalHistory, key = { it.id }) { item ->
+                    PatientGlassCard3D(
+                        contentPadding = PaddingValues(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(item.condition, color = PatientNavy, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+                            Surface(shape = RoundedCornerShape(14.dp), color = PatientMintChip) {
+                                Text(item.status, color = PatientEmeraldDark, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp))
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text("${item.diagnosedDate} • ${item.doctorName}", color = PatientEmeraldDark, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(item.notes, color = PatientNavy.copy(alpha = 0.75f), fontSize = 12.5.sp)
+                    }
+                }
+            }
+        }
+
+        // Bottom Curved Blue-Green Decorative Medical Wave Shield Footer (Image 9)
+        item {
+            PatientMedicalWaveFooter(showHospitalSticker = false)
         }
     }
 

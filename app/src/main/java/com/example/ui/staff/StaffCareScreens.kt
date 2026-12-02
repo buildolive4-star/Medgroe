@@ -35,7 +35,7 @@ import com.example.ui.theme.*
 import com.example.viewmodel.HmsSuiteUiState
 import kotlin.random.Random
 
-// Page 1: Staff Login (3 Role-Based Entry: Nurse / Head Nurse / Hospital Staff)
+// Page 1: Staff Login / Sign-Up (Matching Image 1 + Image 2 Doctor Sticker + Image 3 Hospital Sticker)
 @Composable
 fun StaffLoginScreen(
     showSwitchPortal: Boolean = true,
@@ -49,64 +49,183 @@ fun StaffLoginScreen(
     var password by remember { mutableStateOf("staff123") }
 
     Column(
-        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).navigationBarsPadding()
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFFE3F3FF), Color(0xFFF3FAFF), Color(0xFFE8FAF2))
+                )
+            )
+            .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
     ) {
-        Box(modifier = Modifier.fillMaxWidth().height(200.dp)) {
-            Image(painter = painterResource(id = R.drawable.img_hero_healthcare_1795682686498), contentDescription = "Staff Header", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(MediTealDark.copy(0.92f), MediTeal.copy(0.8f)))))
-            Column(modifier = Modifier.fillMaxSize().statusBarsPadding().padding(20.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    StatusPill("MediCare Reception & Staff", Color.White.copy(0.2f), Color.White)
+        // Hero Banner: Patient background + Image 2 Doctor Sticker
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(246.dp)
+                .hero3DShimmerGlow(shimmerColor = Color.White, glowAccent = GlossSkyBlue)
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.img_hero_healthcare_1795682686498),
+                contentDescription = "Staff Hospital Background",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                GlossRoyalBlue.copy(alpha = 0.88f),
+                                Color(0xFF0582A8).copy(alpha = 0.82f),
+                                GlossGreenDeep.copy(alpha = 0.78f)
+                            )
+                        )
+                    )
+            )
+            // Image 2: 3D Doctor Sticker
+            Image(
+                painter = painterResource(id = R.drawable.img_sticker_doctor),
+                contentDescription = "Doctor Sticker",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 4.dp)
+                    .size(164.dp)
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .padding(start = 18.dp, end = 122.dp, top = 14.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    StatusPill("MediCare Staff", Color.White.copy(0.22f), Color.White)
                     if (showSwitchPortal) {
-                        TextButton(onClick = onSwitchPortal) { Text("Switch Portal", color = Color.White, fontWeight = FontWeight.SemiBold) }
+                        TextButton(onClick = onSwitchPortal, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                            Text("Portals", color = GlossGold, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                        }
                     }
                 }
                 Column {
-                    Text("Reception & Staff Login", style = MaterialTheme.typography.headlineMedium, color = Color.White, fontWeight = FontWeight.Bold)
-                    Text("Receptionist Desk • Nurse • Head Nurse", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(0.9f))
+                    Text(
+                        text = "Reception & Staff",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = Color.White,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = "Receptionist • Nurse • Head Nurse",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFCCFBF1)
+                    )
                 }
             }
         }
 
-        MediCareCard(
-            modifier = Modifier.fillMaxWidth().widthIn(max = 520.dp).align(Alignment.CenterHorizontally).offset(y = (-18).dp).padding(horizontal = 16.dp),
-            contentPadding = PaddingValues(20.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 520.dp)
+                .align(Alignment.CenterHorizontally)
+                .offset(y = (-22).dp)
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text("Select Staff Role", style = MaterialTheme.typography.labelLarge)
-            Spacer(modifier = Modifier.height(6.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(StaffRole.entries) { role ->
-                    FilterChip(
-                        selected = selectedRole == role,
-                        onClick = {
-                            selectedRole = role
-                            empId = when (role) {
-                                StaffRole.NURSE -> "EMP-N-201"
-                                StaffRole.HEAD_NURSE -> "EMP-N-102"
-                                StaffRole.HOSPITAL_STAFF -> "EMP-S-305"
-                            }
-                        },
-                        label = { Text(role.label, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false) }
-                    )
+            MediCareCard(
+                glowColor = GlossSkyBlue,
+                pulseGlow = true,
+                contentPadding = PaddingValues(20.dp)
+            ) {
+                Text("Select Staff Role", style = MaterialTheme.typography.titleSmall, color = GlossNavy, fontWeight = FontWeight.Bold)
+                Spacer(modifier = Modifier.height(8.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(StaffRole.entries) { role ->
+                        FilterChip(
+                            selected = selectedRole == role,
+                            onClick = {
+                                selectedRole = role
+                                empId = when (role) {
+                                    StaffRole.NURSE -> "EMP-N-201"
+                                    StaffRole.HEAD_NURSE -> "EMP-N-102"
+                                    StaffRole.HOSPITAL_STAFF -> "EMP-S-305"
+                                }
+                            },
+                            label = { Text(role.label, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false) }
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedTextField(value = empId, onValueChange = { empId = it }, label = { Text("Employee ID") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp))
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(value = mobile, onValueChange = { mobile = it }, label = { Text("Mobile Number") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp))
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("Password") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp))
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Glossy3DGreenButton(
+                    text = "Sign In as ${selectedRole.label}",
+                    icon = Icons.Filled.Login,
+                    onClick = { onLogin(selectedRole) },
+                    showArrowCircle = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .testTag("staff_login_button")
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = { onOtpLogin(selectedRole) },
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    Text("Verify with Mobile OTP (Demo)", fontWeight = FontWeight.Bold, color = GlossRoyalBlue)
                 }
             }
-            Spacer(modifier = Modifier.height(10.dp))
-            OutlinedTextField(value = empId, onValueChange = { empId = it }, label = { Text("Employee ID") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp))
-            Spacer(modifier = Modifier.height(8.dp))
-            OutlinedTextField(value = mobile, onValueChange = { mobile = it }, label = { Text("Mobile Number") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp))
-            Spacer(modifier = Modifier.height(8.dp))
-            OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("Password") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp))
-            Spacer(modifier = Modifier.height(16.dp))
-            Button(
-                onClick = { onLogin(selectedRole) },
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth().height(52.dp).testTag("staff_login_button")
-            ) { Text("Sign In as ${selectedRole.label}") }
-            Spacer(modifier = Modifier.height(8.dp))
-            OutlinedButton(onClick = { onOtpLogin(selectedRole) }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                Text("Verify with Mobile OTP (Demo)")
+
+            // Image 3: 3D Hospital Sticker Banner Card
+            MediCareCard(
+                containerColor = GlossMintSoft,
+                glowColor = GlossGreenBright,
+                contentPadding = PaddingValues(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.img_sticker_hospital),
+                        contentDescription = "Hospital Sticker",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(width = 104.dp, height = 78.dp)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "MediCare Cloud Hospital Desk",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = GlossNavy
+                        )
+                        Text(
+                            "Instant patient registration, fee control, prescription upload & ward care.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = GlossGreenDeep
+                        )
+                    }
+                }
             }
         }
+
+        MedicalWaveEkgFooter(showTagline = false)
     }
 }
 
