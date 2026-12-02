@@ -222,46 +222,58 @@ fun MedicalRecordsScreen(
                             .padding(14.dp)
                             .testTag("patient_open_rx_upload_card")
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.img_rx_folder_upload_3d),
-                                contentDescription = "Upload Prescription",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(72.dp)
-                                    .shadow(6.dp, RoundedCornerShape(16.dp), spotColor = PatientRoyalBlue.copy(alpha = 0.35f))
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .border(1.2.dp, Color.White, RoundedCornerShape(16.dp))
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Upload Prescription Image",
-                                    color = PatientEmeraldDark,
-                                    fontSize = 15.5.sp,
-                                    lineHeight = 19.sp,
-                                    fontWeight = FontWeight.ExtraBold
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.img_rx_folder_upload_3d),
+                                    contentDescription = "Upload Prescription",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(66.dp)
+                                        .shadow(6.dp, RoundedCornerShape(16.dp), spotColor = PatientRoyalBlue.copy(alpha = 0.35f))
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .border(1.2.dp, Color.White, RoundedCornerShape(16.dp))
                                 )
-                                Spacer(modifier = Modifier.height(3.dp))
-                                Text(
-                                    text = "Attach paper or clinic prescription photo to your records",
-                                    color = PatientNavy.copy(alpha = 0.78f),
-                                    fontSize = 11.5.sp,
-                                    lineHeight = 15.sp
-                                )
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "Upload Prescription Image",
+                                        color = PatientEmeraldDark,
+                                        fontSize = 16.5.sp,
+                                        lineHeight = 20.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "Attach paper or clinic prescription photo directly to your health archive",
+                                        color = PatientNavy.copy(alpha = 0.78f),
+                                        fontSize = 12.5.sp,
+                                        lineHeight = 16.5.sp,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
-                            Spacer(modifier = Modifier.width(8.dp))
                             PatientGlossyGreenButton(
-                                text = "Upload",
+                                text = "Upload Prescription Photo",
                                 leadingIcon = Icons.Filled.FileUpload,
                                 trailingIcon = null,
                                 darkStyle = true,
-                                height = 42.dp,
+                                height = 46.dp,
                                 onClick = { showUploadDialog = true },
-                                modifier = Modifier.testTag("patient_upload_rx_button")
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("patient_upload_rx_button")
                             )
                         }
                     }

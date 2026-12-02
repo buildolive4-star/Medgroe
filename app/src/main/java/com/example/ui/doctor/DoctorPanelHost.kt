@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -174,50 +175,23 @@ fun DoctorPanelHost(
         val isWide = maxWidth >= 840.dp
 
         val contentBlock: @Composable () -> Unit = {
-            Scaffold(
-                snackbarHost = { SnackbarHost(snackbarHostState) },
-                contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                bottomBar = {
-                    if (showBottom && !isWide) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            GlowingAccentHairline(primaryColor = DocMintGlow, secondaryColor = DocSapphireMid)
-                            NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 6.dp) {
-                                bottomTabs.forEach { (label, route, icon) ->
-                                    val isSelected = currentRoute == route
-                                    NavigationBarItem(
-                                        selected = isSelected,
-                                        onClick = { navController.navigate(route) { launchSingleTop = true } },
-                                        icon = {
-                                            GlowingNavIcon(selected = isSelected, glowColor = DocMintGlow) {
-                                                Icon(icon, contentDescription = label)
-                                            }
-                                        },
-                                        label = {
-                                            Text(
-                                                text = label,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                                            )
-                                        },
-                                        colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = DocSapphireDeep,
-                                            selectedTextColor = DocSapphireDeep,
-                                            indicatorColor = DocSurfaceTint
-                                        )
-                                    )
+            DoctorPortalBackgroundShell {
+                Scaffold(
+                    containerColor = Color.Transparent,
+                    snackbarHost = { SnackbarHost(snackbarHostState) },
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                    bottomBar = {
+                        if (showBottom && !isWide) {
+                            DoctorFloating3DBottomBar(
+                                tabs = bottomTabs,
+                                currentRoute = currentRoute,
+                                onSelect = { route ->
+                                    navController.navigate(route) { launchSingleTop = true }
                                 }
-                            }
+                            )
                         }
                     }
-                }
-            ) { innerPadding ->
-                MediCare3DAmbientShell(
-                    modifier = Modifier.padding(innerPadding).fillMaxSize(),
-                    primaryGlow = DocMintGlow,
-                    secondaryGlow = DocIndigoAccent
-                ) {
+                ) { innerPadding ->
                     NavHost(
                         navController = navController,
                         startDestination = if (uiState.doctorLoggedIn) DoctorRoutes.OPD_QUEUE else DoctorRoutes.LOGIN,
@@ -225,7 +199,9 @@ fun DoctorPanelHost(
                         exitTransition = { MediCare3DNavTransitions.exit },
                         popEnterTransition = { MediCare3DNavTransitions.popEnter },
                         popExitTransition = { MediCare3DNavTransitions.popExit },
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier
+                            .padding(innerPadding)
+                            .fillMaxSize()
                     ) {
                     composable(DoctorRoutes.LOGIN) {
                         DoctorLoginScreen(
@@ -343,6 +319,11 @@ fun DoctorPanelHost(
                                 onUpdateFollowUpDate = { aptId, date -> viewModel.updatePatientFollowUpDate(aptId, date) },
                                 onAddWalkInPatient = { name, age, gender, mobile, bloodGroup, reason, allergies, followUp, bp, temp ->
                                     viewModel.addDoctorWalkInPatient(name, age, gender, mobile, bloodGroup, reason, allergies, followUp, bp, temp)
+                                },
+                                onNavigate = { navController.navigate(it) { launchSingleTop = true } },
+                                onStartNextConsultation = {
+                                    val next = viewModel.startNextOpdPatient()
+                                    if (next != null) navController.navigate(DoctorRoutes.consultation(next.appointmentId))
                                 },
                                 onToast = { viewModel.showToast(it) }
                             )
@@ -598,43 +579,44 @@ fun DoctorPanelHost(
         }
 
         val drawerBody: @Composable () -> Unit = {
-            Column(
-                modifier = Modifier.fillMaxHeight().verticalScroll(rememberScrollState()).statusBarsPadding().navigationBarsPadding().padding(12.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(8.dp)) {
-                    Image(painter = painterResource(id = R.drawable.ic_medicare_logo_1795682684632), contentDescription = "Logo", contentScale = ContentScale.Crop, modifier = Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)))
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column {
-                        Text("MediCare Doctor", style = MaterialTheme.typography.titleMedium, color = DocSapphireDeep, fontWeight = FontWeight.Bold)
-                        Text("${uiState.doctorProfile.fullName} • EMR Pro", style = MaterialTheme.typography.labelSmall, color = DocEmeraldHero)
-                    }
+            DoctorGlossy3DDrawerContent(
+                doctorName = uiState.doctorProfile.fullName,
+                chatBadgeCount = uiState.chatMessages.count { !it.senderRole.equals("DOCTOR", ignoreCase = true) },
+                showSwitchPortal = !isLockedApk,
+                items = sidebarItems.map { Triple(it.title, it.route, it.icon) },
+                currentRoute = currentRoute,
+                onSelect = { route ->
+                    scope.launch { drawerState.close() }
+                    navController.navigate(route) { launchSingleTop = true }
+                },
+                onSwitchPortal = {
+                    scope.launch { drawerState.close() }
+                    onSwitchPortal()
                 }
-                if (!isLockedApk) {
-                    OutlinedButton(onClick = onSwitchPortal, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), shape = RoundedCornerShape(10.dp)) {
-                        Icon(Icons.Default.SwapHoriz, null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Switch Hospital Portal")
-                    }
-                }
-                HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
-                sidebarItems.forEach { item ->
-                    NavigationDrawerItem(
-                        label = { Text(item.title, style = MaterialTheme.typography.labelLarge) },
-                        icon = { Icon(item.icon, null) },
-                        selected = currentRoute == item.route,
-                        onClick = {
-                            scope.launch { drawerState.close() }
-                            navController.navigate(item.route) { launchSingleTop = true }
-                        }
-                    )
-                }
-            }
+            )
         }
 
         if (showChrome && isWide) {
-            PermanentNavigationDrawer(drawerContent = { PermanentDrawerSheet(modifier = Modifier.width(270.dp)) { drawerBody() } }, content = contentBlock)
+            PermanentNavigationDrawer(
+                drawerContent = {
+                    PermanentDrawerSheet(
+                        modifier = Modifier.width(284.dp),
+                        drawerContainerColor = Color.Transparent
+                    ) { drawerBody() }
+                },
+                content = contentBlock
+            )
         } else if (showChrome) {
-            ModalNavigationDrawer(drawerState = drawerState, drawerContent = { ModalDrawerSheet(modifier = Modifier.width(290.dp)) { drawerBody() } }, content = contentBlock)
+            ModalNavigationDrawer(
+                drawerState = drawerState,
+                drawerContent = {
+                    ModalDrawerSheet(
+                        modifier = Modifier.width(304.dp),
+                        drawerContainerColor = Color.Transparent
+                    ) { drawerBody() }
+                },
+                content = contentBlock
+            )
         } else {
             contentBlock()
         }

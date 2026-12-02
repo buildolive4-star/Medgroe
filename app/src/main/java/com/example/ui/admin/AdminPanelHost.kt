@@ -254,7 +254,9 @@ fun AdminPanelHost(
                             isMainAdmin = uiState.isMainAdmin,
                             chatEnabled = uiState.featureConfig.liveChatEnabled,
                             initialChannel = ChatChannel.ADMIN_DESK,
+                            hasParentBottomBar = false,
                             onBack = { navController.popBackStack() },
+                            onOpenDrawer = if (isWide) null else ({ scope.launch { drawerState.open() } }),
                             onSendMessage = { ch, txt, pin ->
                                 viewModel.sendHospitalChatMessage(ch, senderName, senderRole, txt, pin)
                             },

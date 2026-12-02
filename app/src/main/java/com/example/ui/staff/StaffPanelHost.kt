@@ -426,6 +426,7 @@ fun StaffPanelHost(
                             isMainAdmin = uiState.isMainAdmin,
                             chatEnabled = cfg.liveChatEnabled,
                             initialChannel = ChatChannel.DOCTOR_NURSE,
+                            hasParentBottomBar = !isWide,
                             onBack = { navController.popBackStack() },
                             onOpenDrawer = if (isWide) null else ({ scope.launch { drawerState.open() } }),
                             onSendMessage = { ch, text, pinned ->

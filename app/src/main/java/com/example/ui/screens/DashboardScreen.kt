@@ -810,85 +810,93 @@ fun PatientDashboardScreen(
                         .fillMaxWidth()
                         .testTag("patient_your_doctor_card")
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(modifier = Modifier.size(70.dp)) {
-                            Box(
-                                modifier = Modifier
-                                    .size(66.dp)
-                                    .shadow(6.dp, CircleShape, spotColor = PatientCyanGlow.copy(alpha = 0.4f))
-                                    .clip(CircleShape)
-                                    .background(Brush.linearGradient(listOf(PatientSkyTile, PatientMintChip)))
-                                    .padding(2.dp)
-                            ) {
-                                DoctorAvatar(primaryDoctor.isFemale, primaryDoctor.name, 62.dp)
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .offset(x = (-2).dp, y = (-2).dp)
-                                    .size(16.dp)
-                                    .clip(CircleShape)
-                                    .background(PatientEmeraldBright)
-                                    .border(2.dp, Color.White, CircleShape)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = Color(0xFFDCFCE7)
+                            Box(modifier = Modifier.size(68.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(64.dp)
+                                        .shadow(6.dp, CircleShape, spotColor = PatientCyanGlow.copy(alpha = 0.4f))
+                                        .clip(CircleShape)
+                                        .background(Brush.linearGradient(listOf(PatientSkyTile, PatientMintChip)))
+                                        .padding(2.dp)
+                                ) {
+                                    DoctorAvatar(primaryDoctor.isFemale, primaryDoctor.name, 60.dp)
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .offset(x = (-2).dp, y = (-2).dp)
+                                        .size(16.dp)
+                                        .clip(CircleShape)
+                                        .background(PatientEmeraldBright)
+                                        .border(2.dp, Color.White, CircleShape)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.Filled.Favorite, null, tint = PatientEmerald, modifier = Modifier.size(11.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Your Doctor", color = PatientEmeraldDark, fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold)
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = Color(0xFFDCFCE7)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        ) {
+                                            Icon(Icons.Filled.Favorite, null, tint = PatientEmerald, modifier = Modifier.size(11.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Your Doctor", color = PatientEmeraldDark, fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold)
+                                        }
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Filled.Star, contentDescription = null, tint = Color(0xFFF59E0B), modifier = Modifier.size(14.dp))
+                                        Spacer(modifier = Modifier.width(3.dp))
+                                        Text(
+                                            text = "${primaryDoctor.rating} (${primaryDoctor.reviewCount}+)",
+                                            color = PatientNavy.copy(alpha = 0.8f),
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
+                                    }
                                 }
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = primaryDoctor.name,
+                                        color = PatientNavy,
+                                        fontSize = 16.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Icon(Icons.Filled.Verified, contentDescription = "Verified", tint = PatientVerifiedBlue, modifier = Modifier.size(17.dp))
+                                }
                                 Text(
-                                    text = primaryDoctor.name,
-                                    color = PatientNavy,
-                                    fontSize = 15.5.sp,
-                                    fontWeight = FontWeight.ExtraBold,
+                                    text = "${primaryDoctor.specialization} • ${formatInr(primaryDoctor.consultationFeeInr)}",
+                                    color = PatientNavy.copy(alpha = 0.78f),
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Icon(Icons.Filled.Verified, contentDescription = "Verified", tint = PatientVerifiedBlue, modifier = Modifier.size(16.dp))
-                            }
-                            Text(
-                                text = "${primaryDoctor.specialization} • ${formatInr(primaryDoctor.consultationFeeInr)}",
-                                color = PatientNavy.copy(alpha = 0.78f),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Filled.Star, contentDescription = null, tint = Color(0xFFF59E0B), modifier = Modifier.size(14.dp))
-                                Spacer(modifier = Modifier.width(3.dp))
-                                Text(
-                                    text = "${primaryDoctor.rating} (${primaryDoctor.reviewCount}+ Reviews)",
-                                    color = PatientNavy.copy(alpha = 0.75f),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(7.dp),
-                            horizontalAlignment = Alignment.End
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Surface(
                                 onClick = { if (chatEnabled) onOpenLiveChat() else onQuickBookDoctor(primaryDoctor.id) },
@@ -896,33 +904,40 @@ fun PatientDashboardScreen(
                                 color = Color.Transparent,
                                 shadowElevation = 6.dp,
                                 modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp)
                                     .clip(RoundedCornerShape(18.dp))
                                     .background(Brush.horizontalGradient(listOf(PatientEmeraldBright, PatientEmerald)))
                                     .testTag("your_doctor_live_chat_btn")
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                    horizontalArrangement = Arrangement.Center,
+                                    modifier = Modifier.padding(horizontal = 12.dp)
                                 ) {
-                                    Icon(Icons.Filled.ChatBubble, null, tint = Color.White, modifier = Modifier.size(14.dp))
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    Text("Live Chat", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                                    Icon(Icons.Filled.ChatBubble, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Live Chat", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
                                 }
                             }
                             Surface(
                                 onClick = { onQuickBookDoctor(primaryDoctor.id) },
                                 shape = RoundedCornerShape(18.dp),
                                 color = Color.White,
-                                border = BorderStroke(1.dp, PatientNavy.copy(alpha = 0.2f)),
-                                modifier = Modifier.testTag("your_doctor_view_profile_btn")
+                                border = BorderStroke(1.2.dp, PatientRoyalBlue.copy(alpha = 0.35f)),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp)
+                                    .testTag("your_doctor_view_profile_btn")
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    horizontalArrangement = Arrangement.Center,
+                                    modifier = Modifier.padding(horizontal = 12.dp)
                                 ) {
-                                    Text("Quick Book", color = PatientNavy, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                                    Spacer(modifier = Modifier.width(3.dp))
-                                    Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = PatientNavy, modifier = Modifier.size(12.dp))
+                                    Text("Quick Book", color = PatientNavy, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = PatientNavy, modifier = Modifier.size(15.dp))
                                 }
                             }
                         }

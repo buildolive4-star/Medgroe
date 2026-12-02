@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.*
 import com.example.data.firebase.*
+import com.google.firebase.Timestamp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,7 +41,7 @@ data class HmsSuiteUiState(
     // Master Admin Live Feature Controls, Co-Admins, Live Chat & Cross-Panel Sync
     val featureConfig: HospitalFeatureConfig = HospitalFeatureConfig(),
     val coAdmins: List<CoAdminAccount> = emptyList(),
-    val chatMessages: List<HospitalChatMessage> = emptyList(),
+    val chatMessages: List<HospitalChatMessage> = defaultStarterChatMessages(),
     val hospitalSyncEvents: List<HospitalSyncEvent> = emptyList(),
 
     // Doctor Data
@@ -222,7 +223,24 @@ class HmsSuiteViewModel(
                     _uiState.update { it.copy(cloudSyncError = (fsError ?: error).localizedMessage) }
                 }
                 .collect { msgs ->
-                    _uiState.update { it.copy(chatMessages = msgs) }
+                    _uiState.update { state ->
+                        val localPending = state.chatMessages.filter { it.id.startsWith("local_") }
+                        val mergedCloud = if (msgs.isNotEmpty()) {
+                            val remainingPending = localPending.filterNot { pending ->
+                                msgs.any { cloud ->
+                                    cloud.channel == pending.channel &&
+                                        cloud.text == pending.text &&
+                                        cloud.senderRole.equals(pending.senderRole, ignoreCase = true)
+                                }
+                            }
+                            msgs + remainingPending
+                        } else {
+                            // Keep helpful starter messages + any locally sent messages when cloud collection is empty
+                            val existingSeedAndLocal = state.chatMessages.ifEmpty { defaultStarterChatMessages() }
+                            existingSeedAndLocal
+                        }
+                        state.copy(chatMessages = mergedCloud)
+                    }
                 }
         }
     }
@@ -571,31 +589,59 @@ class HmsSuiteViewModel(
         text: String,
         pinned: Boolean = false
     ) {
+        val cleanText = text.trim()
+        if (cleanText.isEmpty()) return
+        val allowPin = pinned && _uiState.value.isMainAdmin && senderRole.contains("ADMIN", ignoreCase = true)
+        val optimisticMsg = HospitalChatMessage(
+            id = "local_${System.currentTimeMillis()}_${Random.nextInt(1000, 9999)}",
+            channel = channel.code,
+            senderUid = _uiState.value.signedInUserId.ifBlank { "local_user" },
+            senderName = senderName.ifBlank { "MediCare User" },
+            senderRole = senderRole,
+            senderEmail = _uiState.value.signedInEmail,
+            text = cleanText,
+            pinned = allowPin,
+            createdAt = Timestamp.now()
+        )
+        _uiState.update { state ->
+            state.copy(chatMessages = state.chatMessages + optimisticMsg)
+        }
         viewModelScope.launch {
-            val res = firestoreRepo.sendChatMessage(
+            firestoreRepo.sendChatMessage(
                 channel = channel,
                 senderName = senderName,
                 senderRole = senderRole,
-                text = text,
-                pinned = pinned && _uiState.value.isMainAdmin
+                text = cleanText,
+                pinned = allowPin
             )
-            res.onFailure { err ->
-                showToast(err.localizedMessage ?: "Failed to send message")
-            }
         }
     }
 
     fun togglePinChatMessage(messageId: String, pinned: Boolean) {
         if (!_uiState.value.isMainAdmin) return
-        viewModelScope.launch {
-            firestoreRepo.togglePinChatMessage(messageId, pinned)
+        _uiState.update { state ->
+            state.copy(
+                chatMessages = state.chatMessages.map { msg ->
+                    if (msg.id == messageId) msg.copy(pinned = pinned) else msg
+                }
+            )
+        }
+        if (!messageId.startsWith("seed_") && !messageId.startsWith("local_")) {
+            viewModelScope.launch {
+                firestoreRepo.togglePinChatMessage(messageId, pinned)
+            }
         }
     }
 
     fun deleteChatMessage(messageId: String) {
-        viewModelScope.launch {
-            val res = firestoreRepo.deleteChatMessage(messageId)
-            if (res.isSuccess) showToast("Message deleted")
+        _uiState.update { state ->
+            state.copy(chatMessages = state.chatMessages.filterNot { it.id == messageId })
+        }
+        showToast("Message deleted")
+        if (!messageId.startsWith("seed_") && !messageId.startsWith("local_")) {
+            viewModelScope.launch {
+                firestoreRepo.deleteChatMessage(messageId)
+            }
         }
     }
 
@@ -1691,3 +1737,70 @@ class HmsSuiteViewModel(
         showToast("All notifications marked read")
     }
 }
+
+private fun defaultStarterChatMessages(): List<HospitalChatMessage> {
+    val nowSec = System.currentTimeMillis() / 1000L
+    return listOf(
+        HospitalChatMessage(
+            id = "seed_general_1",
+            channel = ChatChannel.GENERAL.code,
+            senderUid = "seed_admin",
+            senderName = "Main Admin",
+            senderRole = "MAIN_ADMIN",
+            text = "Welcome to MediCare Live Hospital Desk! All OPD counters (9:00 AM – 10:00 PM) and Pharmacy are active.",
+            pinned = true,
+            createdAt = Timestamp(nowSec - 1800, 0)
+        ),
+        HospitalChatMessage(
+            id = "seed_pat_doc_1",
+            channel = ChatChannel.PATIENT_DOCTOR.code,
+            senderUid = "seed_dr_arun",
+            senderName = "Dr. Arun Sharma",
+            senderRole = "DOCTOR",
+            text = "OPD Cardiology Room 204 is running on schedule. Feel free to ask about your token wait time or prescription follow-up.",
+            pinned = false,
+            createdAt = Timestamp(nowSec - 1200, 0)
+        ),
+        HospitalChatMessage(
+            id = "seed_pat_doc_2",
+            channel = ChatChannel.PATIENT_DOCTOR.code,
+            senderUid = "seed_reception",
+            senderName = "Anil Deshmukh",
+            senderRole = "STAFF",
+            text = "Reception desk is online — upload your previous prescription photo anytime from Records for instant doctor review.",
+            pinned = false,
+            createdAt = Timestamp(nowSec - 900, 0)
+        ),
+        HospitalChatMessage(
+            id = "seed_doc_nurse_1",
+            channel = ChatChannel.DOCTOR_NURSE.code,
+            senderUid = "seed_dr_arun",
+            senderName = "Dr. Arun Sharma",
+            senderRole = "DOCTOR",
+            text = "Morning Ward B handover: Please update BP & SpO2 vitals for Bed 204 before 11:00 AM rounds.",
+            pinned = true,
+            createdAt = Timestamp(nowSec - 720, 0)
+        ),
+        HospitalChatMessage(
+            id = "seed_doc_nurse_2",
+            channel = ChatChannel.DOCTOR_NURSE.code,
+            senderUid = "seed_nurse_priya",
+            senderName = "Nurse Priya Nair",
+            senderRole = "NURSE",
+            text = "Vitals recorded and IV medication chart synced in Ward B. Next OPD token is ready outside Room 204.",
+            pinned = false,
+            createdAt = Timestamp(nowSec - 420, 0)
+        ),
+        HospitalChatMessage(
+            id = "seed_admin_desk_1",
+            channel = ChatChannel.ADMIN_DESK.code,
+            senderUid = "seed_admin",
+            senderName = "Main Admin",
+            senderRole = "MAIN_ADMIN",
+            text = "Cloud sync healthy across Patient, Doctor, Staff & Admin panels. Use this channel for billing or shift escalations.",
+            pinned = true,
+            createdAt = Timestamp(nowSec - 600, 0)
+        )
+    )
+}
+

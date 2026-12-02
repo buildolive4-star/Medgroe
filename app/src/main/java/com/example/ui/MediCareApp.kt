@@ -976,6 +976,7 @@ private fun MediCareNavHost(
                 isMainAdmin = suiteState.isMainAdmin,
                 chatEnabled = cfg.liveChatEnabled,
                 initialChannel = ChatChannel.PATIENT_DOCTOR,
+                hasParentBottomBar = onOpenDrawer != null,
                 onBack = { navController.popBackStack() },
                 onOpenDrawer = onOpenDrawer,
                 onSendMessage = { ch, text, pinned ->
