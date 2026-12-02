@@ -1,11 +1,19 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -15,12 +23,18 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -48,58 +62,72 @@ fun MediCareTopBar(
     onMenuClick: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
-    TopAppBar(
-        title = {
-            Column {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (!subtitle.isNullOrBlank()) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(
+                elevation = 8.dp,
+                ambientColor = MediAqua.copy(alpha = 0.25f),
+                spotColor = MediTeal.copy(alpha = 0.22f)
+            )
+    ) {
+        TopAppBar(
+            title = {
+                Column {
                     Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = title,
+                        style = MaterialTheme.typography.titleLarge,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                }
-            }
-        },
-        navigationIcon = {
-            when {
-                onBack != null -> {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.testTag("top_bar_back_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Navigate back"
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-                onMenuClick != null -> {
-                    IconButton(
-                        onClick = onMenuClick,
-                        modifier = Modifier.testTag("top_bar_menu_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Menu,
-                            contentDescription = "Open navigation menu"
-                        )
+            },
+            navigationIcon = {
+                when {
+                    onBack != null -> {
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier.testTag("top_bar_back_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Navigate back"
+                            )
+                        }
+                    }
+                    onMenuClick != null -> {
+                        IconButton(
+                            onClick = onMenuClick,
+                            modifier = Modifier.testTag("top_bar_menu_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Menu,
+                                contentDescription = "Open navigation menu"
+                            )
+                        }
                     }
                 }
-            }
-        },
-        actions = actions,
-        colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = MaterialTheme.colorScheme.onSurface
+            },
+            actions = actions,
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = MaterialTheme.colorScheme.surface,
+                titleContentColor = MaterialTheme.colorScheme.onSurface
+            )
         )
-    )
+        GlowingAccentHairline(
+            primaryColor = MaterialTheme.colorScheme.secondary,
+            secondaryColor = MaterialTheme.colorScheme.primary
+        )
+    }
 }
 
 @Composable
@@ -108,18 +136,68 @@ fun MediCareCard(
     onClick: (() -> Unit)? = null,
     containerColor: Color = MaterialTheme.colorScheme.surface,
     contentPadding: PaddingValues = PaddingValues(16.dp),
+    glowColor: Color? = null,
+    pulseGlow: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val cardModifier = if (onClick != null) {
-        modifier.clickable(onClick = onClick)
-    } else modifier
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+
+    // Automatically add selective ambient glow on accent/highlighted cards or explicit glowColor
+    val effectiveGlowColor = glowColor ?: when (containerColor) {
+        MediTealSoft, MediTealContainer -> MediAqua
+        MediDangerBg -> MediDanger
+        MediWarningBg, AdminGoldSoft -> MediWarning
+        MediSuccessBg -> MediSuccess
+        MediInfoBg, DocSurfaceTint -> MediInfo
+        else -> null
+    }
+    val effectivePulse = pulseGlow || effectiveGlowColor != null
+
+    val shape = RoundedCornerShape(18.dp)
+    val shadowSpot = (effectiveGlowColor ?: MaterialTheme.colorScheme.primary).copy(alpha = 0.22f)
+    val shadowAmbient = (effectiveGlowColor ?: MaterialTheme.colorScheme.secondary).copy(alpha = 0.16f)
+
+    val motionModifier = modifier
+        .perspective3DCardMotion(isPressed = isPressed)
+        .surface3DBevelAndGlow(
+            cornerRadius = 18.dp,
+            glowColor = effectiveGlowColor,
+            pulseGlow = effectivePulse,
+            bevelBottomColor = (effectiveGlowColor ?: MaterialTheme.colorScheme.primary).copy(alpha = 0.11f)
+        )
+        .shadow(
+            elevation = if (isPressed) 2.dp else 7.dp,
+            shape = shape,
+            ambientColor = shadowAmbient,
+            spotColor = shadowSpot
+        )
+
+    val clickModifier = if (onClick != null) {
+        motionModifier
+            .clip(shape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(color = (effectiveGlowColor ?: MaterialTheme.colorScheme.primary).copy(alpha = 0.22f)),
+                onClick = onClick
+            )
+    } else motionModifier
 
     Card(
-        modifier = cardModifier,
-        shape = RoundedCornerShape(18.dp),
+        modifier = clickModifier,
+        shape = shape,
         colors = CardDefaults.cardColors(containerColor = containerColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = BorderStroke(
+            width = 1.dp,
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    (effectiveGlowColor ?: MaterialTheme.colorScheme.primary).copy(alpha = 0.34f),
+                    MaterialTheme.colorScheme.outline.copy(alpha = 0.55f),
+                    (effectiveGlowColor ?: MaterialTheme.colorScheme.secondary).copy(alpha = 0.26f)
+                )
+            )
+        )
     ) {
         Column(modifier = Modifier.padding(contentPadding), content = content)
     }
@@ -132,21 +210,42 @@ fun StatusPill(
     contentColor: Color,
     modifier: Modifier = Modifier
 ) {
+    val showLiveDot = remember(text) {
+        val u = text.uppercase()
+        u.contains("LIVE") || u.contains("ACTIVE") || u.contains("CRITICAL") || u.contains("SERVING") || u.contains("ON DUTY")
+    }
+    val pillShape = RoundedCornerShape(50)
+
     Surface(
-        modifier = modifier,
+        modifier = modifier
+            .shadow(
+                elevation = if (showLiveDot) 5.dp else 2.dp,
+                shape = pillShape,
+                ambientColor = contentColor.copy(alpha = 0.35f),
+                spotColor = contentColor.copy(alpha = 0.45f)
+            ),
         color = containerColor,
         contentColor = contentColor,
-        shape = RoundedCornerShape(50)
+        shape = pillShape,
+        border = BorderStroke(0.9.dp, contentColor.copy(alpha = if (showLiveDot) 0.45f else 0.20f))
     ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+        ) {
+            if (showLiveDot) {
+                PulsingGlowDot(color = contentColor, size = 6.dp)
+                Spacer(modifier = Modifier.width(5.dp))
+            }
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -162,15 +261,37 @@ fun SectionHeader(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onBackground,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.weight(1f)
-        )
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .height(18.dp)
+                    .shadow(
+                        elevation = 6.dp,
+                        shape = RoundedCornerShape(50),
+                        spotColor = MediAqua,
+                        ambientColor = MediAqua
+                    )
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(MediAqua, MaterialTheme.colorScheme.primary)
+                        )
+                    )
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
         if (actionLabel != null && onActionClick != null) {
             TextButton(
                 onClick = onActionClick,
@@ -206,8 +327,18 @@ fun DoctorAvatar(
         contentScale = ContentScale.Crop,
         modifier = modifier
             .size(size)
+            .shadow(
+                elevation = 8.dp,
+                shape = CircleShape,
+                ambientColor = MediAqua.copy(alpha = 0.45f),
+                spotColor = MediTeal.copy(alpha = 0.50f)
+            )
             .clip(CircleShape)
-            .border(2.dp, MediTealSoft, CircleShape)
+            .border(
+                width = 2.dp,
+                brush = Brush.sweepGradient(listOf(MediAqua, MediTeal, MediInfo, MediAqua)),
+                shape = CircleShape
+            )
     )
 }
 
@@ -223,8 +354,18 @@ fun PatientAvatar(
         contentScale = ContentScale.Crop,
         modifier = modifier
             .size(size)
+            .shadow(
+                elevation = 8.dp,
+                shape = CircleShape,
+                ambientColor = MediAqua.copy(alpha = 0.45f),
+                spotColor = MediInfo.copy(alpha = 0.45f)
+            )
             .clip(CircleShape)
-            .border(2.dp, MediAqua.copy(alpha = 0.5f), CircleShape)
+            .border(
+                width = 2.dp,
+                brush = Brush.sweepGradient(listOf(MediAqua, MediInfo, MediTeal, MediAqua)),
+                shape = CircleShape
+            )
     )
 }
 
@@ -266,6 +407,17 @@ fun EmptyStateView(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null
 ) {
+    val infinite = rememberInfiniteTransition(label = "empty_float")
+    val floatY by infinite.animateFloat(
+        initialValue = -5f,
+        targetValue = 5f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "empty_float_y"
+    )
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -274,9 +426,20 @@ fun EmptyStateView(
     ) {
         Box(
             modifier = Modifier
-                .size(72.dp)
+                .size(76.dp)
+                .graphicsLayer { translationY = floatY }
+                .drawBehind {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(MediAqua.copy(alpha = 0.34f), Color.Transparent),
+                            radius = size.maxDimension * 0.9f
+                        ),
+                        radius = size.maxDimension * 0.9f
+                    )
+                }
+                .shadow(8.dp, CircleShape, spotColor = MediAqua, ambientColor = MediTeal)
                 .clip(CircleShape)
-                .background(MediTealSoft),
+                .background(Brush.linearGradient(listOf(MediTealSoft, MediTealContainer))),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -287,7 +450,7 @@ fun EmptyStateView(
             )
         }
         Spacer(modifier = Modifier.height(14.dp))
-        Text(text = title, style = MaterialTheme.typography.titleMedium)
+        Text(text = title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = subtitle,
@@ -343,10 +506,17 @@ fun DeterministicQrCode(
     sizeDp: Dp = 148.dp
 ) {
     Surface(
-        modifier = modifier.size(sizeDp),
+        modifier = modifier
+            .size(sizeDp)
+            .shadow(
+                elevation = 8.dp,
+                shape = RoundedCornerShape(14.dp),
+                ambientColor = MediAqua.copy(alpha = 0.25f),
+                spotColor = MediTeal.copy(alpha = 0.30f)
+            ),
         shape = RoundedCornerShape(14.dp),
         color = Color.White,
-        border = BorderStroke(1.dp, MediBorder)
+        border = BorderStroke(1.2.dp, MediAqua.copy(alpha = 0.45f))
     ) {
         Canvas(
             modifier = Modifier

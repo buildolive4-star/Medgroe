@@ -638,9 +638,15 @@ fun PatientDashboardScreen(
 
                 Card(
                     shape = RoundedCornerShape(20.dp),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .perspective3DCardMotion()
+                        .surface3DBevelAndGlow(
+                            cornerRadius = 20.dp,
+                            glowColor = MediAqua,
+                            pulseGlow = true
+                        )
                         .testTag("upfront_opd_queue_card")
                 ) {
                     Column {
@@ -653,6 +659,7 @@ fun PatientDashboardScreen(
                                         listOf(MediTealDeep, MediTealDark, MediTeal)
                                     )
                                 )
+                                .hero3DShimmerGlow(shimmerColor = Color.White, glowAccent = MediAqua)
                                 .clickable {
                                     activeTokenTouchInfo = if (activeTokenTouchInfo == null) {
                                         "${upcoming.tokenNumber} • ${upcoming.doctorName} • $clinicOrHospital • ${upcoming.date}, ${upcoming.timeSlot} • Est. wait ~${upcoming.estimatedWaitMins} min ($patientsAhead ahead) • ${upcoming.roomNumber}"

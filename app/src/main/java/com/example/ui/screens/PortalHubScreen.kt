@@ -26,8 +26,11 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.ActivePortal
 import com.example.ui.components.AdminBroadcastBanner
+import com.example.ui.components.GlowingAccentHairline
+import com.example.ui.components.MediCare3DAmbientShell
 import com.example.ui.components.MediCareCard
 import com.example.ui.components.StatusPill
+import com.example.ui.components.hero3DShimmerGlow
 import com.example.ui.theme.*
 import com.example.viewmodel.HmsSuiteUiState
 import com.example.viewmodel.MediCareUiState
@@ -41,19 +44,24 @@ fun PortalHubScreen(
     onSelectPortal: (ActivePortal) -> Unit,
     onSignOut: () -> Unit = {}
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .verticalScroll(rememberScrollState())
-            .navigationBarsPadding()
+    MediCare3DAmbientShell(
+        primaryGlow = MediAqua,
+        secondaryGlow = AdminGold
     ) {
-        // Hero Header
-        Box(
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(236.dp)
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
         ) {
+            // Hero Header with 3D Shimmer & Ambient Glow
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(236.dp)
+                    .hero3DShimmerGlow(shimmerColor = Color.White, glowAccent = MediAqua)
+            ) {
             Image(
                 painter = painterResource(id = R.drawable.img_hero_healthcare_1795682686498),
                 contentDescription = "MediCare Hospital Management Suite",
@@ -151,6 +159,11 @@ fun PortalHubScreen(
                     }
                 }
             }
+            GlowingAccentHairline(
+                primaryColor = MediAqua,
+                secondaryColor = Color.White,
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
         }
 
         Column(
@@ -257,6 +270,7 @@ fun PortalHubScreen(
             }
             Spacer(modifier = Modifier.height(16.dp))
         }
+        }
     }
 }
 
@@ -274,6 +288,8 @@ private fun PortalCard(
     MediCareCard(
         onClick = onClick,
         contentPadding = PaddingValues(18.dp),
+        glowColor = accentColor,
+        pulseGlow = true,
         modifier = Modifier
             .fillMaxWidth()
             .testTag(tag)

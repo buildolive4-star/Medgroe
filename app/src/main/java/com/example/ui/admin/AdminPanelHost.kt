@@ -25,7 +25,11 @@ import androidx.navigation.compose.rememberNavController
 import com.example.R
 import com.example.data.firebase.ChatChannel
 import com.example.data.firebase.MAIN_ADMIN_EMAIL
+import com.example.ui.components.GlowingAccentHairline
+import com.example.ui.components.GlowingNavIcon
 import com.example.ui.components.HospitalChatScreen
+import com.example.ui.components.MediCare3DAmbientShell
+import com.example.ui.components.MediCare3DNavTransitions
 import com.example.ui.components.MediCareCard
 import com.example.ui.components.MediCareTopBar
 import com.example.ui.components.StatusPill
@@ -147,33 +151,50 @@ fun AdminPanelHost(
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 bottomBar = {
                     if (showBottom && !isWide) {
-                        NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                            bottomTabs.forEach { (label, route, icon) ->
-                                NavigationBarItem(
-                                    selected = currentRoute == route,
-                                    onClick = { navController.navigate(route) { launchSingleTop = true } },
-                                    icon = { Icon(icon, contentDescription = label) },
-                                    label = {
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                                        )
-                                    },
-                                    colors = NavigationBarItemDefaults.colors(selectedIconColor = MediTeal, selectedTextColor = MediTeal, indicatorColor = MediTealSoft)
-                                )
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            GlowingAccentHairline(primaryColor = AdminGold, secondaryColor = MediTeal)
+                            NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 6.dp) {
+                                bottomTabs.forEach { (label, route, icon) ->
+                                    val isSelected = currentRoute == route
+                                    NavigationBarItem(
+                                        selected = isSelected,
+                                        onClick = { navController.navigate(route) { launchSingleTop = true } },
+                                        icon = {
+                                            GlowingNavIcon(selected = isSelected, glowColor = AdminGold) {
+                                                Icon(icon, contentDescription = label)
+                                            }
+                                        },
+                                        label = {
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        colors = NavigationBarItemDefaults.colors(selectedIconColor = MediTeal, selectedTextColor = MediTeal, indicatorColor = MediTealSoft)
+                                    )
+                                }
                             }
                         }
                     }
                 }
             ) { innerPadding ->
-                NavHost(
-                    navController = navController,
-                    startDestination = if (uiState.adminLoggedIn) AdminRoutes.DASHBOARD else AdminRoutes.LOGIN,
-                    modifier = Modifier.padding(innerPadding).fillMaxSize()
+                MediCare3DAmbientShell(
+                    modifier = Modifier.padding(innerPadding).fillMaxSize(),
+                    primaryGlow = AdminGold,
+                    secondaryGlow = DocIndigoAccent
                 ) {
+                    NavHost(
+                        navController = navController,
+                        startDestination = if (uiState.adminLoggedIn) AdminRoutes.DASHBOARD else AdminRoutes.LOGIN,
+                        enterTransition = { MediCare3DNavTransitions.enter },
+                        exitTransition = { MediCare3DNavTransitions.exit },
+                        popEnterTransition = { MediCare3DNavTransitions.popEnter },
+                        popExitTransition = { MediCare3DNavTransitions.popExit },
+                        modifier = Modifier.fillMaxSize()
+                    ) {
                     composable(AdminRoutes.LOGIN) {
                         AdminCoAdminLoginScreen(
                             uiState = uiState,
@@ -364,6 +385,7 @@ fun AdminPanelHost(
                                 navController.navigate(AdminRoutes.LOGIN) { popUpTo(0) { inclusive = true } }
                             }
                         )
+                    }
                     }
                 }
             }

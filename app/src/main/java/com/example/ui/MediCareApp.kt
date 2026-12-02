@@ -31,7 +31,11 @@ import com.example.R
 import com.example.data.firebase.ChatChannel
 import com.example.navigation.MediCareRoutes
 import com.example.ui.components.FeatureLockedPlaceholder
+import com.example.ui.components.GlowingAccentHairline
+import com.example.ui.components.GlowingNavIcon
 import com.example.ui.components.HospitalChatScreen
+import com.example.ui.components.MediCare3DAmbientShell
+import com.example.ui.components.MediCare3DNavTransitions
 import com.example.ui.screens.*
 import com.example.ui.theme.*
 import com.example.viewmodel.HmsSuiteUiState
@@ -175,37 +179,42 @@ fun MediCareApp(
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 bottomBar = {
                     if (showBottomBar && !isExpandedScreen) {
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 4.dp
-                        ) {
-                            primaryTabs.forEach { tab ->
-                                val selected = currentRoute == tab.route
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = { navigateTopLevel(tab.route) },
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                            contentDescription = tab.label
-                                        )
-                                    },
-                                    label = {
-                                        Text(
-                                            text = tab.label,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                                        )
-                                    },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = MediTeal,
-                                        selectedTextColor = MediTeal,
-                                        indicatorColor = MediTealSoft
-                                    ),
-                                    modifier = Modifier.testTag("bottom_nav_${tab.label.lowercase()}")
-                                )
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            GlowingAccentHairline(primaryColor = MediAqua, secondaryColor = MediTeal)
+                            NavigationBar(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                tonalElevation = 6.dp
+                            ) {
+                                primaryTabs.forEach { tab ->
+                                    val selected = currentRoute == tab.route
+                                    NavigationBarItem(
+                                        selected = selected,
+                                        onClick = { navigateTopLevel(tab.route) },
+                                        icon = {
+                                            GlowingNavIcon(selected = selected, glowColor = MediAqua) {
+                                                Icon(
+                                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                                    contentDescription = tab.label
+                                                )
+                                            }
+                                        },
+                                        label = {
+                                            Text(
+                                                text = tab.label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = MediTeal,
+                                            selectedTextColor = MediTeal,
+                                            indicatorColor = MediTealSoft
+                                        ),
+                                        modifier = Modifier.testTag("bottom_nav_${tab.label.lowercase()}")
+                                    )
+                                }
                             }
                         }
                     }
@@ -387,11 +396,20 @@ private fun MediCareNavHost(
     val startDestination = if (uiState.isLoggedIn) MediCareRoutes.DASHBOARD else MediCareRoutes.LOGIN
     var pendingDoctorSearchQuery by remember { mutableStateOf("") }
 
-    NavHost(
-        navController = navController,
-        startDestination = startDestination,
-        modifier = modifier.fillMaxSize()
+    MediCare3DAmbientShell(
+        modifier = modifier.fillMaxSize(),
+        primaryGlow = MediAqua,
+        secondaryGlow = MediInfo
     ) {
+        NavHost(
+            navController = navController,
+            startDestination = startDestination,
+            enterTransition = { MediCare3DNavTransitions.enter },
+            exitTransition = { MediCare3DNavTransitions.exit },
+            popEnterTransition = { MediCare3DNavTransitions.popEnter },
+            popExitTransition = { MediCare3DNavTransitions.popExit },
+            modifier = Modifier.fillMaxSize()
+        ) {
         // 1. Patient Login
         composable(MediCareRoutes.LOGIN) {
             PatientLoginScreen(
@@ -988,6 +1006,7 @@ private fun MediCareNavHost(
                 onTogglePin = { id, p -> suiteViewModel.togglePinChatMessage(id, p) },
                 onDeleteMessage = { id -> suiteViewModel.deleteChatMessage(id) }
             )
+        }
         }
     }
 }

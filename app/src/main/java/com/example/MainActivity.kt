@@ -6,6 +6,14 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -162,39 +170,52 @@ private fun AuthenticatedMediCareSuite(
     }
 
     MediCareTheme(darkTheme = useDarkTheme) {
-        when (suiteState.activePortal) {
-            ActivePortal.HUB -> PortalHubScreen(
-                patientState = patientState,
-                suiteState = suiteState,
-                userDisplayName = userDisplayName,
-                userEmail = userEmail,
-                onSelectPortal = { portal -> suiteViewModel.selectPortal(portal) },
-                onSignOut = {
-                    signOutFromFirebase(context = context, scope = scope)
-                }
-            )
-            ActivePortal.PATIENT -> MediCareApp(
-                viewModel = patientViewModel,
-                uiState = patientState,
-                suiteViewModel = suiteViewModel,
-                suiteState = suiteState,
-                onSwitchPortal = { suiteViewModel.selectPortal(ActivePortal.HUB) }
-            )
-            ActivePortal.DOCTOR -> DoctorPanelHost(
-                viewModel = suiteViewModel,
-                uiState = suiteState,
-                onSwitchPortal = { suiteViewModel.selectPortal(ActivePortal.HUB) }
-            )
-            ActivePortal.STAFF -> StaffPanelHost(
-                viewModel = suiteViewModel,
-                uiState = suiteState,
-                onSwitchPortal = { suiteViewModel.selectPortal(ActivePortal.HUB) }
-            )
-            ActivePortal.ADMIN -> AdminPanelHost(
-                viewModel = suiteViewModel,
-                uiState = suiteState,
-                onSwitchPortal = { suiteViewModel.selectPortal(ActivePortal.HUB) }
-            )
+        AnimatedContent(
+            targetState = suiteState.activePortal,
+            transitionSpec = {
+                (fadeIn(tween(260, easing = FastOutSlowInEasing)) +
+                    scaleIn(initialScale = 0.93f, animationSpec = tween(300, easing = FastOutSlowInEasing)))
+                    .togetherWith(
+                        fadeOut(tween(200, easing = FastOutSlowInEasing)) +
+                            scaleOut(targetScale = 1.04f, animationSpec = tween(220, easing = FastOutSlowInEasing))
+                    )
+            },
+            label = "portal_3d_switch"
+        ) { portal ->
+            when (portal) {
+                ActivePortal.HUB -> PortalHubScreen(
+                    patientState = patientState,
+                    suiteState = suiteState,
+                    userDisplayName = userDisplayName,
+                    userEmail = userEmail,
+                    onSelectPortal = { selected -> suiteViewModel.selectPortal(selected) },
+                    onSignOut = {
+                        signOutFromFirebase(context = context, scope = scope)
+                    }
+                )
+                ActivePortal.PATIENT -> MediCareApp(
+                    viewModel = patientViewModel,
+                    uiState = patientState,
+                    suiteViewModel = suiteViewModel,
+                    suiteState = suiteState,
+                    onSwitchPortal = { suiteViewModel.selectPortal(ActivePortal.HUB) }
+                )
+                ActivePortal.DOCTOR -> DoctorPanelHost(
+                    viewModel = suiteViewModel,
+                    uiState = suiteState,
+                    onSwitchPortal = { suiteViewModel.selectPortal(ActivePortal.HUB) }
+                )
+                ActivePortal.STAFF -> StaffPanelHost(
+                    viewModel = suiteViewModel,
+                    uiState = suiteState,
+                    onSwitchPortal = { suiteViewModel.selectPortal(ActivePortal.HUB) }
+                )
+                ActivePortal.ADMIN -> AdminPanelHost(
+                    viewModel = suiteViewModel,
+                    uiState = suiteState,
+                    onSwitchPortal = { suiteViewModel.selectPortal(ActivePortal.HUB) }
+                )
+            }
         }
     }
 }

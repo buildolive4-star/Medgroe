@@ -27,7 +27,11 @@ import com.example.R
 import com.example.data.StaffRole
 import com.example.data.firebase.ChatChannel
 import com.example.ui.components.FeatureLockedPlaceholder
+import com.example.ui.components.GlowingAccentHairline
+import com.example.ui.components.GlowingNavIcon
 import com.example.ui.components.HospitalChatScreen
+import com.example.ui.components.MediCare3DAmbientShell
+import com.example.ui.components.MediCare3DNavTransitions
 import com.example.ui.components.MediCareCard
 import com.example.ui.components.MediCareTopBar
 import com.example.ui.components.StatusPill
@@ -172,33 +176,50 @@ fun StaffPanelHost(
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 bottomBar = {
                     if (showBottom && !isWide) {
-                        NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                            bottomTabs.forEach { (label, route, icon) ->
-                                NavigationBarItem(
-                                    selected = currentRoute == route,
-                                    onClick = { navController.navigate(route) { launchSingleTop = true } },
-                                    icon = { Icon(icon, contentDescription = label) },
-                                    label = {
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    },
-                                    colors = NavigationBarItemDefaults.colors(selectedIconColor = MediTeal, selectedTextColor = MediTeal, indicatorColor = MediTealSoft)
-                                )
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            GlowingAccentHairline(primaryColor = MediAqua, secondaryColor = MediSuccess)
+                            NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 6.dp) {
+                                bottomTabs.forEach { (label, route, icon) ->
+                                    val isSelected = currentRoute == route
+                                    NavigationBarItem(
+                                        selected = isSelected,
+                                        onClick = { navController.navigate(route) { launchSingleTop = true } },
+                                        icon = {
+                                            GlowingNavIcon(selected = isSelected, glowColor = MediAqua) {
+                                                Icon(icon, contentDescription = label)
+                                            }
+                                        },
+                                        label = {
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        colors = NavigationBarItemDefaults.colors(selectedIconColor = MediTeal, selectedTextColor = MediTeal, indicatorColor = MediTealSoft)
+                                    )
+                                }
                             }
                         }
                     }
                 }
             ) { innerPadding ->
-                NavHost(
-                    navController = navController,
-                    startDestination = if (uiState.staffLoggedIn) StaffRoutes.RECEPTION_DESK else StaffRoutes.LOGIN,
-                    modifier = Modifier.padding(innerPadding).fillMaxSize()
+                MediCare3DAmbientShell(
+                    modifier = Modifier.padding(innerPadding).fillMaxSize(),
+                    primaryGlow = MediAqua,
+                    secondaryGlow = MediSuccess
                 ) {
+                    NavHost(
+                        navController = navController,
+                        startDestination = if (uiState.staffLoggedIn) StaffRoutes.RECEPTION_DESK else StaffRoutes.LOGIN,
+                        enterTransition = { MediCare3DNavTransitions.enter },
+                        exitTransition = { MediCare3DNavTransitions.exit },
+                        popEnterTransition = { MediCare3DNavTransitions.popEnter },
+                        popExitTransition = { MediCare3DNavTransitions.popExit },
+                        modifier = Modifier.fillMaxSize()
+                    ) {
                     composable(StaffRoutes.LOGIN) {
                         StaffLoginScreen(
                             showSwitchPortal = !isLockedApk,
@@ -476,6 +497,7 @@ fun StaffPanelHost(
                             },
                             onToast = { viewModel.showToast(it) }
                         )
+                    }
                     }
                 }
             }

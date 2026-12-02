@@ -33,8 +33,10 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.firebase.GoogleSignInButton
 import com.example.data.firebase.PhoneOtpAuthHelper
+import com.example.ui.components.MediCare3DAmbientShell
 import com.example.ui.components.MediCareCard
 import com.example.ui.components.StatusPill
+import com.example.ui.components.hero3DShimmerGlow
 import com.example.ui.theme.*
 import com.google.firebase.auth.PhoneAuthProvider
 import kotlinx.coroutines.delay
@@ -167,6 +169,10 @@ fun FirebaseAuthGateScreen(
         )
     }
 
+    MediCare3DAmbientShell(
+        primaryGlow = MediAqua,
+        secondaryGlow = MediInfo
+    ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -179,6 +185,7 @@ fun FirebaseAuthGateScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(236.dp)
+                .hero3DShimmerGlow(shimmerColor = Color.White, glowAccent = MediAqua)
         ) {
             Image(
                 painter = painterResource(id = R.drawable.img_hero_healthcare_1795682686498),
@@ -558,6 +565,7 @@ fun FirebaseAuthGateScreen(
                 }
             }
         }
+    }
     }
 }
 
