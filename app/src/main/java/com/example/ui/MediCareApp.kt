@@ -194,7 +194,9 @@ fun MediCareApp(
                                         Text(
                                             text = tab.label,
                                             style = MaterialTheme.typography.labelSmall,
-                                            maxLines = 1
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                         )
                                     },
                                     colors = NavigationBarItemDefaults.colors(

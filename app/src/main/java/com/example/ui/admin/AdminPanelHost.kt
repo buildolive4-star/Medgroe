@@ -153,7 +153,15 @@ fun AdminPanelHost(
                                     selected = currentRoute == route,
                                     onClick = { navController.navigate(route) { launchSingleTop = true } },
                                     icon = { Icon(icon, contentDescription = label) },
-                                    label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                                    label = {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                        )
+                                    },
                                     colors = NavigationBarItemDefaults.colors(selectedIconColor = MediTeal, selectedTextColor = MediTeal, indicatorColor = MediTealSoft)
                                 )
                             }

@@ -25,6 +25,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.*
@@ -42,8 +43,8 @@ fun StaffLoginScreen(
     onOtpLogin: (StaffRole) -> Unit,
     onSwitchPortal: () -> Unit
 ) {
-    var selectedRole by remember { mutableStateOf(StaffRole.NURSE) }
-    var empId by remember { mutableStateOf("EMP-N-201") }
+    var selectedRole by remember { mutableStateOf(StaffRole.HOSPITAL_STAFF) }
+    var empId by remember { mutableStateOf("EMP-S-305") }
     var mobile by remember { mutableStateOf("+91 98452 77101") }
     var password by remember { mutableStateOf("staff123") }
 
@@ -55,14 +56,14 @@ fun StaffLoginScreen(
             Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(MediTealDark.copy(0.92f), MediTeal.copy(0.8f)))))
             Column(modifier = Modifier.fillMaxSize().statusBarsPadding().padding(20.dp), verticalArrangement = Arrangement.SpaceBetween) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    StatusPill("MediCare Staff & Nursing", Color.White.copy(0.2f), Color.White)
+                    StatusPill("MediCare Reception & Staff", Color.White.copy(0.2f), Color.White)
                     if (showSwitchPortal) {
                         TextButton(onClick = onSwitchPortal) { Text("Switch Portal", color = Color.White, fontWeight = FontWeight.SemiBold) }
                     }
                 }
                 Column {
-                    Text("Nurse & Staff Login", style = MaterialTheme.typography.headlineMedium, color = Color.White, fontWeight = FontWeight.Bold)
-                    Text("Role-Based Access: Nurse • Head Nurse • Hospital Staff", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(0.9f))
+                    Text("Reception & Staff Login", style = MaterialTheme.typography.headlineMedium, color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("Receptionist Desk • Nurse • Head Nurse", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(0.9f))
                 }
             }
         }
@@ -73,8 +74,8 @@ fun StaffLoginScreen(
         ) {
             Text("Select Staff Role", style = MaterialTheme.typography.labelLarge)
             Spacer(modifier = Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                StaffRole.entries.forEach { role ->
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(StaffRole.entries) { role ->
                     FilterChip(
                         selected = selectedRole == role,
                         onClick = {
@@ -85,7 +86,7 @@ fun StaffLoginScreen(
                                 StaffRole.HOSPITAL_STAFF -> "EMP-S-305"
                             }
                         },
-                        label = { Text(role.label, style = MaterialTheme.typography.labelSmall) }
+                        label = { Text(role.label, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false) }
                     )
                 }
             }
@@ -434,9 +435,15 @@ fun StaffPatientListScreen(
                         }
                         Spacer(modifier = Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Button(onClick = onRecordVitals, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Vitals", style = MaterialTheme.typography.labelSmall) }
-                            OutlinedButton(onClick = onMedication, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Medication", style = MaterialTheme.typography.labelSmall) }
-                            OutlinedButton(onClick = onNotes, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Notes", style = MaterialTheme.typography.labelSmall) }
+                            Button(onClick = onRecordVitals, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp)) {
+                                Text("Vitals", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+                            }
+                            OutlinedButton(onClick = onMedication, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp)) {
+                                Text("Meds", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+                            }
+                            OutlinedButton(onClick = onNotes, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp)) {
+                                Text("Notes", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+                            }
                         }
                     }
                 }
@@ -450,26 +457,70 @@ fun StaffPatientDetailsScreen(
     pt: IpdPatientCase,
     uiState: HmsSuiteUiState,
     onBack: () -> Unit,
-    onRecordVitals: () -> Unit
+    onRecordVitals: () -> Unit,
+    onUpdatePatient: (IpdPatientCase) -> Unit = {}
 ) {
     var tab by remember { mutableIntStateOf(0) }
+    var showEditAllSheet by remember { mutableStateOf(false) }
     val tabs = listOf("Overview", "Vitals", "Medication", "Dr. Orders", "Notes", "Timeline")
 
-    Scaffold(topBar = { MediCareTopBar(pt.patientName, "${pt.roomNumber} / ${pt.bedNumber}", onBack = onBack) }) { padding ->
+    Scaffold(
+        topBar = {
+            MediCareTopBar(
+                title = pt.patientName,
+                subtitle = "${pt.roomNumber} / ${pt.bedNumber}",
+                onBack = onBack,
+                actions = {
+                    FilledTonalButton(
+                        onClick = { showEditAllSheet = true },
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(end = 8.dp).testTag("staff_patient_details_edit_btn")
+                    ) {
+                        Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Edit All", maxLines = 1, softWrap = false)
+                    }
+                }
+            )
+        }
+    ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             ScrollableTabRow(selectedTabIndex = tab, edgePadding = 12.dp) {
-                tabs.forEachIndexed { idx, t -> Tab(selected = tab == idx, onClick = { tab = idx }, text = { Text(t) }) }
+                tabs.forEachIndexed { idx, t ->
+                    Tab(
+                        selected = tab == idx,
+                        onClick = { tab = idx },
+                        text = { Text(t, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
+                    )
+                }
             }
             Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 when (tab) {
-                    0 -> MediCareCard(modifier = Modifier.fillMaxWidth()) {
-                        KeyValueRow("Patient ID", pt.patientId)
-                        KeyValueRow("Age / Gender / Blood", "${pt.age}y • ${pt.gender} • ${pt.bloodGroup}")
-                        KeyValueRow("Allergies", pt.allergies, valueColor = MediDanger, boldValue = true)
-                        KeyValueRow("Diagnosis", pt.diagnosis, boldValue = true)
-                        KeyValueRow("Assigned Doctor", pt.assignedDoctor)
-                        KeyValueRow("Assigned Nurse", pt.assignedNurse)
-                        KeyValueRow("Monitoring Plan", pt.monitoringPlan)
+                    0 -> {
+                        MediCareCard(modifier = Modifier.fillMaxWidth()) {
+                            KeyValueRow("Patient ID", pt.patientId)
+                            KeyValueRow("Admission ID", pt.admissionId)
+                            KeyValueRow("Age / Gender / Blood", "${pt.age}y • ${pt.gender} • ${pt.bloodGroup}")
+                            KeyValueRow("Ward / Room / Bed", "${pt.ward} • ${pt.roomNumber} / ${pt.bedNumber}")
+                            KeyValueRow("Allergies", pt.allergies, valueColor = MediDanger, boldValue = true)
+                            KeyValueRow("Diagnosis", pt.diagnosis, boldValue = true)
+                            KeyValueRow("Assigned Doctor", pt.assignedDoctor)
+                            KeyValueRow("Assigned Nurse", pt.assignedNurse)
+                            KeyValueRow("Treatment Goals", pt.treatmentGoals)
+                            KeyValueRow("Diet Advice", pt.dietAdvice)
+                            KeyValueRow("Monitoring Plan", pt.monitoringPlan)
+                            KeyValueRow("Next Review", pt.nextReview)
+                        }
+                        Button(
+                            onClick = { showEditAllSheet = true },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                        ) {
+                            Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Edit All Parameters", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                        }
                     }
                     1 -> {
                         Button(onClick = onRecordVitals, modifier = Modifier.fillMaxWidth()) { Text("+ Record New Vitals") }
@@ -510,6 +561,18 @@ fun StaffPatientDetailsScreen(
                 }
             }
         }
+    }
+
+    if (showEditAllSheet) {
+        ReceptionIpdPatientDetailEditSheet(
+            patient = pt,
+            startInEditMode = true,
+            onDismiss = { showEditAllSheet = false },
+            onSave = { updated ->
+                onUpdatePatient(updated)
+                showEditAllSheet = false
+            }
+        )
     }
 }
 

@@ -29,7 +29,7 @@ data class HmsSuiteUiState(
     val doctorLoggedIn: Boolean = true,
     val staffLoggedIn: Boolean = true,
     val adminLoggedIn: Boolean = true,
-    val staffRole: StaffRole = StaffRole.NURSE,
+    val staffRole: StaffRole = StaffRole.HOSPITAL_STAFF,
     val staffShiftActive: Boolean = true,
     val staffCheckedInTime: String = "06:54 AM",
     val staffCheckedOutTime: String = "—",
@@ -1016,6 +1016,95 @@ class HmsSuiteViewModel(
             details = "Updated by Receptionist: $statusText"
         )
         showToast("OPD fee updated for $patName: $statusText")
+    }
+
+    fun updateOpdPatientRecord(updated: DoctorOpdItem) {
+        val cleanName = updated.patientName.trim().ifBlank { "Patient" }
+        val normalized = updated.copy(
+            patientName = cleanName,
+            age = updated.age.coerceIn(0, 120),
+            phone = updated.phone.trim(),
+            bloodGroup = updated.bloodGroup.trim().ifBlank { "O+" },
+            allergies = updated.allergies.trim().ifBlank { "None" },
+            department = updated.department.trim().ifBlank { "General Medicine" },
+            reason = updated.reason.trim().ifBlank { "OPD Consultation" }
+        )
+        _uiState.update { state ->
+            val nextQueue = state.opdQueue.map {
+                if (it.appointmentId == normalized.appointmentId) normalized else it
+            }
+            val nextAdminPatients = state.adminPatients.map { row ->
+                if (row.patientId == normalized.patientId) {
+                    row.copy(
+                        fullName = normalized.patientName,
+                        age = normalized.age,
+                        gender = normalized.gender,
+                        mobile = normalized.phone,
+                        bloodGroup = normalized.bloodGroup,
+                        allergies = normalized.allergies
+                    )
+                } else row
+            }
+            state.copy(
+                opdQueue = nextQueue,
+                adminPatients = nextAdminPatients
+            )
+        }
+        logAudit("Receptionist Desk", "EMP-REC", "Updated patient record for $cleanName (${normalized.tokenNumber})", "Reception Patients")
+        syncClinicalRecord(
+            recordId = "PATUPD-${normalized.appointmentId}-${System.currentTimeMillis() % 10000}",
+            recordType = "PATIENT_RECORD_UPDATED",
+            title = "Patient Record Updated: $cleanName (${normalized.tokenNumber})",
+            subtitle = "Receptionist Desk",
+            patientName = cleanName,
+            department = normalized.department,
+            status = normalized.status.name,
+            details = "${normalized.date} • ${normalized.timeSlot} • ${normalized.paymentStatus} • ${normalized.reason}"
+        )
+        showToast("Saved all changes for $cleanName")
+    }
+
+    fun updateIpdPatientRecord(updated: IpdPatientCase) {
+        val cleanName = updated.patientName.trim().ifBlank { "Patient" }
+        val normalized = updated.copy(
+            patientName = cleanName,
+            age = updated.age.coerceIn(0, 120),
+            bloodGroup = updated.bloodGroup.trim().ifBlank { "O+" },
+            allergies = updated.allergies.trim().ifBlank { "None" },
+            diagnosis = updated.diagnosis.trim().ifBlank { "Under Evaluation" }
+        )
+        _uiState.update { state ->
+            val nextIpd = state.ipdCases.map {
+                if (it.admissionId == normalized.admissionId) normalized else it
+            }
+            val nextAdminPatients = state.adminPatients.map { row ->
+                if (row.patientId == normalized.patientId) {
+                    row.copy(
+                        fullName = normalized.patientName,
+                        age = normalized.age,
+                        gender = normalized.gender,
+                        bloodGroup = normalized.bloodGroup,
+                        allergies = normalized.allergies
+                    )
+                } else row
+            }
+            state.copy(
+                ipdCases = nextIpd,
+                adminPatients = nextAdminPatients
+            )
+        }
+        logAudit("Receptionist / Staff Desk", "EMP-REC", "Updated IPD record for $cleanName (${normalized.admissionId})", "IPD Patients")
+        syncClinicalRecord(
+            recordId = "IPDUPD-${normalized.admissionId}-${System.currentTimeMillis() % 10000}",
+            recordType = "IPD_RECORD_UPDATED",
+            title = "IPD Record Updated: $cleanName (${normalized.admissionId})",
+            subtitle = "${normalized.ward} • ${normalized.roomNumber}/${normalized.bedNumber}",
+            patientName = cleanName,
+            department = normalized.ward,
+            status = normalized.condition.name,
+            details = "${normalized.diagnosis} • Dr: ${normalized.assignedDoctor} • Nurse: ${normalized.assignedNurse}"
+        )
+        showToast("Updated IPD record for $cleanName")
     }
 
     fun updateTreatmentPlan(admissionId: String, diagnosis: String, goals: String, diet: String, monitoring: String) {

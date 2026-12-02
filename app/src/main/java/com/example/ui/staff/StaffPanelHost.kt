@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -108,8 +109,8 @@ fun StaffPanelHost(
 
     val sidebarItems = remember(uiState.staffRole, cfg, isSuper) {
         buildList {
-            add(StaffNavItem("Dashboard", StaffRoutes.DASHBOARD, Icons.Outlined.Dashboard))
-            add(StaffNavItem("Reception Desk (Fees & Rx)", StaffRoutes.RECEPTION_DESK, Icons.Filled.CurrencyRupee))
+            add(StaffNavItem("Reception Desk", StaffRoutes.RECEPTION_DESK, Icons.Filled.Desk))
+            add(StaffNavItem("Ward Dashboard", StaffRoutes.DASHBOARD, Icons.Outlined.Dashboard))
             if (cfg.liveChatEnabled || isSuper) {
                 add(StaffNavItem("Live Team Chat", StaffRoutes.CHAT, Icons.Filled.Forum))
             }
@@ -150,9 +151,9 @@ fun StaffPanelHost(
 
     val bottomTabs = remember {
         listOf(
-            Triple("Home", StaffRoutes.DASHBOARD, Icons.Filled.Home),
-            Triple("Reception", StaffRoutes.RECEPTION_DESK, Icons.Filled.CurrencyRupee),
+            Triple("Reception", StaffRoutes.RECEPTION_DESK, Icons.Filled.Desk),
             Triple("Patients", StaffRoutes.PATIENT_ASSIGNMENT, Icons.Filled.People),
+            Triple("Ward", StaffRoutes.DASHBOARD, Icons.Filled.Home),
             Triple("Chat", StaffRoutes.CHAT, Icons.Filled.Forum),
             Triple("Profile", StaffRoutes.PROFILE, Icons.Filled.Person)
         )
@@ -177,7 +178,15 @@ fun StaffPanelHost(
                                     selected = currentRoute == route,
                                     onClick = { navController.navigate(route) { launchSingleTop = true } },
                                     icon = { Icon(icon, contentDescription = label) },
-                                    label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                                    label = {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
                                     colors = NavigationBarItemDefaults.colors(selectedIconColor = MediTeal, selectedTextColor = MediTeal, indicatorColor = MediTealSoft)
                                 )
                             }
@@ -187,7 +196,7 @@ fun StaffPanelHost(
             ) { innerPadding ->
                 NavHost(
                     navController = navController,
-                    startDestination = if (uiState.staffLoggedIn) StaffRoutes.DASHBOARD else StaffRoutes.LOGIN,
+                    startDestination = if (uiState.staffLoggedIn) StaffRoutes.RECEPTION_DESK else StaffRoutes.LOGIN,
                     modifier = Modifier.padding(innerPadding).fillMaxSize()
                 ) {
                     composable(StaffRoutes.LOGIN) {
@@ -195,7 +204,7 @@ fun StaffPanelHost(
                             showSwitchPortal = !isLockedApk,
                             onLogin = { role ->
                                 viewModel.loginStaff(role) {
-                                    navController.navigate(StaffRoutes.DASHBOARD) { popUpTo(StaffRoutes.LOGIN) { inclusive = true } }
+                                    navController.navigate(StaffRoutes.RECEPTION_DESK) { popUpTo(StaffRoutes.LOGIN) { inclusive = true } }
                                 }
                             },
                             onOtpLogin = { role ->
@@ -211,7 +220,7 @@ fun StaffPanelHost(
                             onBack = { navController.popBackStack() },
                             onComplete = {
                                 viewModel.loginStaff(uiState.staffRole) {
-                                    navController.navigate(StaffRoutes.DASHBOARD) { popUpTo(0) { inclusive = true } }
+                                    navController.navigate(StaffRoutes.RECEPTION_DESK) { popUpTo(0) { inclusive = true } }
                                 }
                             }
                         )
@@ -228,6 +237,22 @@ fun StaffPanelHost(
                         StaffReceptionistDeskScreen(
                             uiState = uiState,
                             onOpenDrawer = if (isWide) null else ({ scope.launch { drawerState.open() } }),
+                            showSwitchPortal = !isLockedApk,
+                            onSwitchPortal = onSwitchPortal,
+                            onUpdateOpdPatient = { updated -> viewModel.updateOpdPatientRecord(updated) },
+                            onUpdateIpdPatient = { updated -> viewModel.updateIpdPatientRecord(updated) },
+                            onAddWalkInPatient = { name, age, gender, mobile, blood, reason, allergies, followUp ->
+                                viewModel.addDoctorWalkInPatient(
+                                    patientName = name,
+                                    age = age,
+                                    gender = gender,
+                                    mobile = mobile,
+                                    bloodGroup = blood,
+                                    reason = reason,
+                                    allergies = allergies,
+                                    followUpDate = followUp
+                                )
+                            },
                             onUpdateDoctorFee = { docId, newFee -> viewModel.updateDoctorConsultationFee(docId, newFee) },
                             onUpdateOpdFee = { aptId, newFee, paid -> viewModel.updateOpdVisitFee(aptId, newFee, paid) },
                             onUploadPrescriptionImage = { patientName, doctorName, title, notes, imagePath ->
@@ -280,7 +305,13 @@ fun StaffPanelHost(
                     composable(StaffRoutes.PATIENT_DETAILS) { e ->
                         val admId = e.arguments?.getString("admId") ?: ""
                         val pt = uiState.ipdCases.find { it.admissionId == admId } ?: uiState.ipdCases.first()
-                        StaffPatientDetailsScreen(pt = pt, uiState = uiState, onBack = { navController.popBackStack() }, onRecordVitals = { navController.navigate(StaffRoutes.VITALS_ENTRY) })
+                        StaffPatientDetailsScreen(
+                            pt = pt,
+                            uiState = uiState,
+                            onBack = { navController.popBackStack() },
+                            onRecordVitals = { navController.navigate(StaffRoutes.VITALS_ENTRY) },
+                            onUpdatePatient = { updated -> viewModel.updateIpdPatientRecord(updated) }
+                        )
                     }
                     composable(StaffRoutes.PATIENT_VITALS) {
                         if (!cfg.staffVitalsEnabled && !isSuper) {
