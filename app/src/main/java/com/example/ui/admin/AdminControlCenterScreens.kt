@@ -505,7 +505,7 @@ fun AdminFeatureControlScreen(
                 FeatureToggleRow("OPD Token & Live Queue", "Digital token card and live queue tracking", cfg.patientOpdQueueEnabled, canEdit) {
                     val next = cfg.copy(patientOpdQueueEnabled = it); cfg = next; onSaveFeatureConfig(next)
                 }
-                FeatureToggleRow("Medical Records & E-Rx", "Prescriptions & discharge summaries", cfg.patientRecordsEnabled, canEdit) {
+                FeatureToggleRow("Medical Records & Prescriptions", "Prescriptions & discharge summaries", cfg.patientRecordsEnabled, canEdit) {
                     val next = cfg.copy(patientRecordsEnabled = it); cfg = next; onSaveFeatureConfig(next)
                 }
                 FeatureToggleRow("Lab Reports", "Pathology & diagnostic lab reports viewer", cfg.patientLabReportsEnabled, canEdit) {

@@ -3,7 +3,7 @@ package com.example.data
 enum class ActivePortal(val title: String, val subtitle: String) {
     HUB("MediCare HMS", "Select Hospital Portal"),
     PATIENT("MediCare Patient", "Appointments, OPD, Records & IPD"),
-    DOCTOR("MediCare Doctor", "EMR, OPD Queue, E-Rx & Rounds"),
+    DOCTOR("MediCare Doctor", "EMR, OPD Queue, Prescriptions & Rounds"),
     STAFF("MediCare Staff", "Nursing Care, Vitals, Wards & Roster"),
     ADMIN("MediCare Admin", "Complete Hospital ERP Control")
 }

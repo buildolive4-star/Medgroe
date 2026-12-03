@@ -85,6 +85,50 @@ object PrescriptionPdfHelper {
             }
         }
 
+    /**
+     * Creates a FileProvider-backed output URI inside filesDir/rx_uploads (registered in @xml/file_paths)
+     * so ActivityResultContracts.TakePicture() can write a live camera photo without storage permissions.
+     */
+    fun createCameraCaptureTarget(context: Context): Pair<Uri, File> {
+        val outDir = File(context.filesDir, "rx_uploads").apply { mkdirs() }
+        val photoFile = File(outDir, "prescription_cam_${System.currentTimeMillis()}.jpg")
+        val authority = "${context.packageName}.fileprovider"
+        val contentUri = FileProvider.getUriForFile(context, authority, photoFile)
+        return contentUri to photoFile
+    }
+
+    /**
+     * Downscales and optimizes a camera-captured prescription photo in place for fast preview & PDF embedding.
+     */
+    suspend fun finalizeCameraCaptureFile(photoFile: File): Result<String> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                if (!photoFile.exists() || photoFile.length() == 0L) {
+                    error("Captured photo was empty")
+                }
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(photoFile.absolutePath, bounds)
+                val maxDim = 1400
+                if (bounds.outWidth > maxDim || bounds.outHeight > maxDim) {
+                    var sample = 1
+                    while (bounds.outWidth / sample > maxDim || bounds.outHeight / sample > maxDim) {
+                        sample *= 2
+                    }
+                    val decoded = BitmapFactory.decodeFile(
+                        photoFile.absolutePath,
+                        BitmapFactory.Options().apply { inSampleSize = sample }
+                    )
+                    if (decoded != null) {
+                        FileOutputStream(photoFile).use { fos ->
+                            decoded.compress(Bitmap.CompressFormat.JPEG, 88, fos)
+                        }
+                        decoded.recycle()
+                    }
+                }
+                photoFile.absolutePath
+            }
+        }
+
     fun decodeScaledBitmap(path: String, maxSize: Int = 1200): Bitmap? {
         if (path.isBlank()) return null
         val file = File(path)
@@ -106,7 +150,7 @@ object PrescriptionPdfHelper {
     ): Result<SavedPdfResult> = withContext(Dispatchers.IO) {
         runCatching {
             val safeId = rx.id.replace(Regex("[^A-Za-z0-9_-]"), "_")
-            val fileName = "MediCare_Rx_${safeId}.pdf"
+            val fileName = "MediCare_Prescription_${safeId}.pdf"
             val pdfBytes = buildPrescriptionPdfBytes(
                 hospitalName = "MediCare Multi-Specialty Hospital",
                 hospitalSub = "OPD & Digital EMR Center • NABH Accredited",
@@ -138,7 +182,7 @@ object PrescriptionPdfHelper {
     ): Result<SavedPdfResult> = withContext(Dispatchers.IO) {
         runCatching {
             val safeId = rx.id.replace(Regex("[^A-Za-z0-9_-]"), "_")
-            val fileName = "MediCare_Rx_${safeId}.pdf"
+            val fileName = "MediCare_Prescription_${safeId}.pdf"
             val pdfBytes = buildPrescriptionPdfBytes(
                 hospitalName = doctor.hospitalName,
                 hospitalSub = doctor.clinicAddress.ifBlank { "MediCare OPD & Digital EMR Center" },
@@ -328,14 +372,14 @@ object PrescriptionPdfHelper {
         canvas.drawText("$doctorName  •  $doctorQual", MARGIN + 16f, 88f, whiteSubPaint)
         canvas.drawText("$department  •  Reg: $regNo", MARGIN + 16f, 102f, whiteSubPaint)
 
-        // Rx ID & Date Box
+        // Prescription ID & Date Box
         var y = 134f
         canvas.drawRoundRect(RectF(MARGIN, y - 14f, PAGE_WIDTH - MARGIN, y + 62f), 8f, 8f, softBoxPaint)
         canvas.drawRoundRect(RectF(MARGIN, y - 14f, PAGE_WIDTH - MARGIN, y + 62f), 8f, 8f, borderPaint)
         canvas.drawText("Patient: $patientName ($patientId)", MARGIN + 12f, y + 4f, boldPaint)
-        canvas.drawText("Rx ID: $rxId", PAGE_WIDTH - MARGIN - 150f, y + 4f, boldPaint)
+        canvas.drawText("Prescription ID: $rxId", PAGE_WIDTH - MARGIN - 165f, y + 4f, boldPaint)
         canvas.drawText("Details: $ageGender", MARGIN + 12f, y + 22f, bodyPaint)
-        canvas.drawText("Date: $date", PAGE_WIDTH - MARGIN - 150f, y + 22f, bodyPaint)
+        canvas.drawText("Date: $date", PAGE_WIDTH - MARGIN - 165f, y + 22f, bodyPaint)
         canvas.drawText("Diagnosis: ${diagnosis.take(66)}", MARGIN + 12f, y + 40f, boldPaint)
         if (symptoms.isNotBlank()) {
             canvas.drawText("Notes: ${symptoms.take(76)}", MARGIN + 12f, y + 54f, mutedPaint)
@@ -343,7 +387,7 @@ object PrescriptionPdfHelper {
         y += 84f
 
         // Medicines Section
-        canvas.drawText("Rx — Prescribed Medicines (${medicines.size})", MARGIN, y, sectionPaint)
+        canvas.drawText("Prescribed Medicines (${medicines.size})", MARGIN, y, sectionPaint)
         y += 10f
         canvas.drawLine(MARGIN, y, PAGE_WIDTH - MARGIN, y, borderPaint)
         y += 16f

@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -174,7 +175,8 @@ fun PatientDashboardScreen(
         SmartSearchEngine.buildSuggestions(
             doctors = uiState.doctors,
             rawQuery = smartSearchQuery,
-            maxSuggestions = 6
+            maxSuggestions = 8,
+            includeMedicines = true
         )
     }
 
@@ -388,10 +390,11 @@ fun PatientDashboardScreen(
                         ),
                         placeholder = {
                             Text(
-                                "Search doctor, speciality...",
+                                "Search doctor, clinic, medicine...",
                                 color = PatientNavy.copy(alpha = 0.5f),
-                                fontSize = 15.sp,
+                                fontSize = 14.5.sp,
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis
                             )
                         },
@@ -429,7 +432,7 @@ fun PatientDashboardScreen(
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
-                                            imageVector = if (smartSearchQuery.isBlank()) Icons.Filled.Mic else Icons.AutoMirrored.Filled.ArrowForward,
+                                            imageVector = if (smartSearchQuery.isBlank()) Icons.Filled.Search else Icons.AutoMirrored.Filled.ArrowForward,
                                             contentDescription = "Search",
                                             tint = PatientNavy,
                                             modifier = Modifier.size(20.dp)
@@ -449,11 +452,16 @@ fun PatientDashboardScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 54.dp)
+                            .onFocusChanged { focusState ->
+                                if (focusState.isFocused) {
+                                    showSuggestions = true
+                                }
+                            }
                             .testTag("patient_smart_search_input")
                     )
                 }
 
-                AnimatedVisibility(visible = showSuggestions && smartSearchQuery.isNotBlank()) {
+                AnimatedVisibility(visible = showSuggestions) {
                     PatientGlassCard3D(
                         contentPadding = PaddingValues(12.dp),
                         modifier = Modifier
@@ -466,13 +474,20 @@ fun PatientDashboardScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Suggestions (${suggestions.size})",
+                                text = if (smartSearchQuery.isBlank()) {
+                                    "Suggested Doctors, Clinics & Medicines"
+                                } else {
+                                    "Suggestions (${suggestions.size})"
+                                },
                                 style = MaterialTheme.typography.labelLarge,
                                 color = PatientEmeraldDark,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
                             )
                             TextButton(onClick = { showSuggestions = false }) {
-                                Text("Close", color = PatientRoyalBlue)
+                                Text("Close", color = PatientRoyalBlue, maxLines = 1, softWrap = false)
                             }
                         }
                         if (suggestions.isEmpty()) {
@@ -488,10 +503,18 @@ fun PatientDashboardScreen(
                                     onClick = {
                                         showSuggestions = false
                                         smartSearchQuery = ""
-                                        if (suggestion.type == SearchSuggestionType.DOCTOR && suggestion.doctorId != null) {
-                                            onSelectDoctorFromSearch(suggestion.doctorId)
-                                        } else {
-                                            onSearchDoctorsWithQuery(suggestion.query)
+                                        when {
+                                            suggestion.type == SearchSuggestionType.DOCTOR && suggestion.doctorId != null -> {
+                                                onSelectDoctorFromSearch(suggestion.doctorId)
+                                            }
+                                            suggestion.type == SearchSuggestionType.MEDICINE && suggestion.medicineEntry != null -> {
+                                                val med = suggestion.medicineEntry
+                                                onActionFeedback("${med.name}: ${med.commonUse} (${med.defaultDosage}, ${med.timingNote}). Showing ${med.relatedDepartment} doctors.")
+                                                onSearchDoctorsWithQuery(med.relatedDepartment)
+                                            }
+                                            else -> {
+                                                onSearchDoctorsWithQuery(suggestion.query)
+                                            }
                                         }
                                     }
                                 )
@@ -1636,6 +1659,7 @@ internal fun SmartSuggestionRow(
         SearchSuggestionType.CLINIC -> Triple(Icons.Filled.Storefront, PatientSkyTile, PatientRoyalBlue)
         SearchSuggestionType.HOSPITAL -> Triple(Icons.Filled.LocalHospital, MediSuccessBg, MediSuccess)
         SearchSuggestionType.DEPARTMENT -> Triple(Icons.Filled.Category, PatientPeachTile, Color(0xFFC2410C))
+        SearchSuggestionType.MEDICINE -> Triple(Icons.Filled.Medication, PatientLavenderTile, Color(0xFF6D28D9))
     }
     Row(
         modifier = Modifier

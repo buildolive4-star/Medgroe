@@ -255,7 +255,7 @@ fun MedicalRecordsScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "Attach paper or clinic prescription photo directly to your health archive",
+                                        text = "Use Camera or Gallery to attach prescription photo directly to your health archive",
                                         color = PatientNavy.copy(alpha = 0.78f),
                                         fontSize = 12.5.sp,
                                         lineHeight = 16.5.sp,
@@ -353,7 +353,13 @@ fun MedicalRecordsScreen(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text("Rx", color = PatientRoyalBlue, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                                        Icon(
+                                            imageVector = Icons.Filled.Description,
+                                            contentDescription = "Prescription Document",
+                                            tint = PatientRoyalBlue,
+                                            modifier = Modifier.size(28.dp)
+                                        )
+                                        Spacer(modifier = Modifier.height(2.dp))
                                         Box(
                                             modifier = Modifier
                                                 .width(26.dp)
@@ -427,19 +433,19 @@ fun MedicalRecordsScreen(
 
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        // Bottom 2 Buttons: Dark-Emerald View Rx + Crisp White Outlined PDF (Image 9)
+                        // Bottom 2 Buttons: Dark-Emerald View Prescription + Crisp White Outlined PDF
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             PatientGlossyGreenButton(
-                                text = "View Rx",
+                                text = "View Prescription",
                                 leadingIcon = Icons.Filled.Visibility,
                                 trailingIcon = null,
                                 darkStyle = true,
                                 height = 44.dp,
                                 onClick = { onViewPrescription(rx.id) },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1.38f)
                             )
                             Surface(
                                 onClick = {
@@ -465,20 +471,21 @@ fun MedicalRecordsScreen(
                                 border = BorderStroke(1.2.dp, Color(0xFFCBD5E1)),
                                 shadowElevation = 3.dp,
                                 modifier = Modifier
-                                    .weight(1f)
+                                    .weight(0.62f)
                                     .height(44.dp)
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center
+                                    horizontalArrangement = Arrangement.Center,
+                                    modifier = Modifier.padding(horizontal = 8.dp)
                                 ) {
                                     if (generatingPdfId == rx.id) {
                                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color(0xFFEF4444))
                                     } else {
                                         Icon(Icons.Filled.PictureAsPdf, contentDescription = null, tint = Color(0xFFEF4444), modifier = Modifier.size(18.dp))
                                     }
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("PDF", color = PatientNavy, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text("PDF", color = PatientNavy, fontSize = 13.5.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false)
                                 }
                             }
                         }
@@ -689,7 +696,7 @@ private fun PatientPrescriptionUploadDialog(
                 )
                 PrescriptionImagePickerCard(
                     title = "Prescription Photo *",
-                    subtitle = "Select a photo from your gallery",
+                    subtitle = "Capture with Camera or choose from Gallery",
                     currentImagePath = pickedImagePath,
                     testTagPrefix = "patient_rx_dialog_picker",
                     onImageSaved = { pickedImagePath = it },
@@ -702,14 +709,14 @@ private fun PatientPrescriptionUploadDialog(
             Button(
                 onClick = {
                     if (pickedImagePath.isBlank()) {
-                        onError("Please select a prescription image first")
+                        onError("Please capture or select a prescription photo first")
                     } else {
                         onSave(title, doctorName, notes, pickedImagePath)
                     }
                 },
                 modifier = Modifier.testTag("patient_save_uploaded_rx_btn")
             ) {
-                Text("Save Prescription")
+                Text("Save Prescription", maxLines = 1, softWrap = false)
             }
         },
         dismissButton = {
@@ -792,7 +799,7 @@ fun PrescriptionDetailsScreen(
             // Medicines List
             if (prescription.medicines.isNotEmpty()) {
                 MediCareCard(modifier = Modifier.fillMaxWidth()) {
-                    Text("Prescribed Medicines (Rx)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Prescribed Medicines", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(10.dp))
                     prescription.medicines.forEachIndexed { idx, med ->
                         Column(modifier = Modifier.fillMaxWidth()) {
@@ -856,7 +863,8 @@ fun PrescriptionDetailsScreen(
                     },
                     enabled = !isGeneratingPdf,
                     shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.weight(1f).height(50.dp).testTag("rx_download_pdf_button")
+                    contentPadding = PaddingValues(horizontal = 10.dp),
+                    modifier = Modifier.weight(1.22f).height(50.dp).testTag("rx_download_pdf_button")
                 ) {
                     if (isGeneratingPdf) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
@@ -864,7 +872,7 @@ fun PrescriptionDetailsScreen(
                         Icon(Icons.Outlined.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
                     }
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Download & Open PDF", fontWeight = FontWeight.Bold)
+                    Text("Download PDF", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
                 OutlinedButton(
                     onClick = {
@@ -881,11 +889,12 @@ fun PrescriptionDetailsScreen(
                     },
                     enabled = !isGeneratingPdf,
                     shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.weight(0.85f).height(50.dp).testTag("rx_share_print_pdf_button")
+                    contentPadding = PaddingValues(horizontal = 10.dp),
+                    modifier = Modifier.weight(0.78f).height(50.dp).testTag("rx_share_print_pdf_button")
                 ) {
                     Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Share / Print")
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text("Share", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

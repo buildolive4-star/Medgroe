@@ -1172,7 +1172,7 @@ fun DoctorFollowUpsScreen(
                             editingItem = q
                             draftDate = q.followUpDate
                         },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(0.95f)
                     )
                     DoctorGlossyPillButton(
                         text = "History",
@@ -1181,14 +1181,14 @@ fun DoctorFollowUpsScreen(
                         borderColor = Color(0xFF93C5FD),
                         height = 40.dp,
                         onClick = { onOpenHistory(q.patientName) },
-                        modifier = Modifier.weight(0.9f)
+                        modifier = Modifier.weight(0.85f)
                     )
                     DoctorGlossyPillButton(
-                        text = "Write Rx",
+                        text = "Prescription",
                         gradient = listOf(DocDarkEmrBtn, DocEmeraldBtnStart),
                         height = 40.dp,
                         onClick = { onOpenPrescriptionFor(q) },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1.2f)
                     )
                 }
             }

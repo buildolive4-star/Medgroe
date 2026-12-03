@@ -257,6 +257,7 @@ fun Glossy3DTabCard(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
+                fontSize = if (label.length > 9) 11.sp else 12.sp,
                 fontWeight = FontWeight.Bold,
                 color = if (selected) Color.White else GlossNavy,
                 maxLines = 1,

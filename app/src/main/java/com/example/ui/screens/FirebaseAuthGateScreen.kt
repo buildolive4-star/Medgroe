@@ -730,7 +730,7 @@ fun FirebaseAuthGateScreen(
                             listOf(
                                 Triple(Icons.Filled.Person, "Patient Portal", "Upfront OPD Queue, Smart Search & Token Alerts"),
                                 Triple(Icons.Filled.MedicalServices, "Doctor EMR Panel", "Live Queue, Full Clinical Sheet & E-Prescriptions"),
-                                Triple(Icons.Filled.Desk, "Reception & Staff Panel", "Patients, Fees Control, Rx Photos, Vitals & Ward"),
+                                Triple(Icons.Filled.Desk, "Reception & Staff Panel", "Patients, Fees Control, Prescriptions, Vitals & Ward"),
                                 Triple(Icons.Filled.AdminPanelSettings, "Admin ERP Console", "Feature Matrix, Co-Admins, Broadcast & Analytics")
                             ).forEach { (icon, title, desc) ->
                                 Row(verticalAlignment = Alignment.CenterVertically) {

@@ -1,8 +1,6 @@
 package com.example.ui.doctor
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,10 +23,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -42,10 +40,11 @@ import com.example.R
 import com.example.data.*
 import com.example.ui.components.DoctorAvatar
 import com.example.ui.components.LocalPrescriptionImage
+import com.example.ui.components.PrescriptionUploadSourceDialog
+import com.example.ui.components.rememberPrescriptionPhotoPicker
 import com.example.ui.theme.*
-import com.example.util.PrescriptionPdfHelper
+import com.example.util.SmartSearchEngine
 import com.example.viewmodel.HmsSuiteUiState
-import kotlinx.coroutines.launch
 import kotlin.random.Random
 
 /**
@@ -96,6 +95,8 @@ fun DoctorEPrescriptionScreen(
     }
 
     var showAddMedForm by remember { mutableStateOf(false) }
+    var medSearchQuery by remember { mutableStateOf("") }
+    var showMedSuggestions by remember { mutableStateOf(false) }
     var newMedName by remember { mutableStateOf("") }
     var newDosage by remember { mutableStateOf("1 Tab") }
     var newDuration by remember { mutableStateOf("15 Days") }
@@ -104,24 +105,26 @@ fun DoctorEPrescriptionScreen(
     var mAfternoon by remember { mutableStateOf(false) }
     var mNight by remember { mutableStateOf(true) }
     var attachedImagePath by remember { mutableStateOf("") }
+    var showUploadSourceDialog by remember { mutableStateOf(false) }
 
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            scope.launch {
-                val res = PrescriptionPdfHelper.copyPickedImageToInternal(context, uri)
-                res.onSuccess { path ->
-                    attachedImagePath = path
-                    onToast("Prescription photo attached")
-                }.onFailure { err ->
-                    onToast(err.localizedMessage ?: "Could not load selected image")
-                }
-            }
+    val quickMedSuggestions = remember(medSearchQuery) {
+        SmartSearchEngine.buildMedicineSuggestions(medSearchQuery, maxResults = 6)
+    }
+    val formMedSuggestions = remember(newMedName) {
+        if (newMedName.trim().length >= 1) {
+            SmartSearchEngine.buildMedicineSuggestions(newMedName, maxResults = 4)
+        } else {
+            emptyList()
         }
     }
+
+    val photoPicker = rememberPrescriptionPhotoPicker(
+        onImageSaved = { path ->
+            attachedImagePath = path
+            onToast("Prescription photo attached")
+        },
+        onError = { err -> onToast(err) }
+    )
 
     Column(
         modifier = Modifier
@@ -178,7 +181,7 @@ fun DoctorEPrescriptionScreen(
                         icon = Icons.Filled.Notifications,
                         contentDescription = "Alerts",
                         badgeCount = uiState.notifications.count { !it.isRead }.coerceAtLeast(1),
-                        onClick = { onToast("All clinical Rx alerts synced") }
+                        onClick = { onToast("All prescription alerts synced") }
                     )
                 }
 
@@ -448,6 +451,135 @@ fun DoctorEPrescriptionScreen(
                 modifier = Modifier.padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                // Live Medicine Search & Instant Autocomplete Suggestions
+                OutlinedTextField(
+                    value = medSearchQuery,
+                    onValueChange = {
+                        medSearchQuery = it
+                        showMedSuggestions = true
+                    },
+                    placeholder = {
+                        Text(
+                            text = "Search medicine (e.g. Dolo, Telma, Pan 40)...",
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(Icons.Filled.Search, contentDescription = "Search medicines", tint = DocHeroMid, modifier = Modifier.size(20.dp))
+                    },
+                    trailingIcon = {
+                        if (medSearchQuery.isNotEmpty() || showMedSuggestions) {
+                            IconButton(onClick = {
+                                medSearchQuery = ""
+                                showMedSuggestions = false
+                            }) {
+                                Icon(Icons.Filled.Close, contentDescription = "Close medicine suggestions", modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = Color(0xFFF6FBFF),
+                        unfocusedContainerColor = Color(0xFFF6FBFF),
+                        focusedBorderColor = DocHeroMid,
+                        unfocusedBorderColor = Color(0xFFBAE6FD)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { focus -> if (focus.isFocused) showMedSuggestions = true }
+                        .testTag("doctor_medicine_search_input")
+                )
+
+                AnimatedVisibility(visible = showMedSuggestions && quickMedSuggestions.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFFF3F9FF))
+                            .border(1.dp, Color(0xFF93C5FD), RoundedCornerShape(14.dp))
+                            .padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = if (medSearchQuery.isBlank()) "Suggested Medicines (Tap to Add)" else "Matching Medicines (${quickMedSuggestions.size})",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = DocHeroDeep,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 4.dp)
+                        )
+                        quickMedSuggestions.forEach { entry ->
+                            Surface(
+                                onClick = {
+                                    medicines.add(
+                                        MedicineItem(
+                                            name = entry.name,
+                                            dosage = entry.defaultDosage,
+                                            morning = entry.morning,
+                                            afternoon = entry.afternoon,
+                                            night = entry.night,
+                                            timingNote = entry.timingNote,
+                                            duration = entry.defaultDuration
+                                        )
+                                    )
+                                    medSearchQuery = ""
+                                    showMedSuggestions = false
+                                    onToast("Added ${entry.name} to prescription")
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color.White,
+                                border = BorderStroke(1.dp, Color(0xFFDBEAFE)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("doctor_med_suggestion_${entry.id}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Filled.Medication, contentDescription = null, tint = DocHeroMid, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = entry.name,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = DocNavyInk,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${entry.commonUse} • ${entry.defaultDosage} • ${entry.defaultDuration}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontSize = 10.sp,
+                                            color = DocSlateText,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = Color(0xFFD1FAE5)
+                                    ) {
+                                        Text(
+                                            text = "+ Add",
+                                            color = Color(0xFF065F46),
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Top
@@ -528,21 +660,46 @@ fun DoctorEPrescriptionScreen(
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
+                    if (formMedSuggestions.isNotEmpty()) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(formMedSuggestions, key = { it.id }) { suggestion ->
+                                SuggestionChip(
+                                    onClick = {
+                                        newMedName = suggestion.name
+                                        newDosage = suggestion.defaultDosage
+                                        newDuration = suggestion.defaultDuration
+                                        newTiming = suggestion.timingNote
+                                        mMorning = suggestion.morning
+                                        mAfternoon = suggestion.afternoon
+                                        mNight = suggestion.night
+                                    },
+                                    label = {
+                                        Text(
+                                            text = suggestion.name,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(value = newDosage, onValueChange = { newDosage = it }, label = { Text("Dosage") }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f))
                         OutlinedTextField(value = newDuration, onValueChange = { newDuration = it }, label = { Text("Duration") }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(selected = mMorning, onClick = { mMorning = !mMorning }, label = { Text("Morning") })
-                        FilterChip(selected = mAfternoon, onClick = { mAfternoon = !mAfternoon }, label = { Text("Afternoon") })
-                        FilterChip(selected = mNight, onClick = { mNight = !mNight }, label = { Text("Night") })
+                        FilterChip(selected = mMorning, onClick = { mMorning = !mMorning }, label = { Text("Morning", maxLines = 1, softWrap = false) })
+                        FilterChip(selected = mAfternoon, onClick = { mAfternoon = !mAfternoon }, label = { Text("Afternoon", maxLines = 1, softWrap = false) })
+                        FilterChip(selected = mNight, onClick = { mNight = !mNight }, label = { Text("Night", maxLines = 1, softWrap = false) })
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(selected = newTiming == "Before food", onClick = { newTiming = "Before food" }, label = { Text("Before food") })
-                        FilterChip(selected = newTiming == "After food", onClick = { newTiming = "After food" }, label = { Text("After food") })
+                        FilterChip(selected = newTiming == "Before food", onClick = { newTiming = "Before food" }, label = { Text("Before food", maxLines = 1, softWrap = false) })
+                        FilterChip(selected = newTiming == "After food", onClick = { newTiming = "After food" }, label = { Text("After food", maxLines = 1, softWrap = false) })
                     }
                     DoctorGlossyPillButton(
-                        text = "Add Medicine to Rx",
+                        text = "Add to Prescription",
                         icon = Icons.Filled.Add,
                         gradient = listOf(DocHeroMid, DocHeroTeal),
                         onClick = {
@@ -717,7 +874,64 @@ fun DoctorEPrescriptionScreen(
             }
         }
 
-        // 7. Bottom Side-by-Side Glossy 3D Pill Buttons (Exact Image 4!)
+        // 7. Prescription Photo Attachment Strip (Camera & Gallery directly accessible)
+        Doctor3DGlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp),
+            cornerRadius = 18.dp,
+            contentPadding = PaddingValues(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Upload Prescription Photo",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = DocNavyInk,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (photoPicker.isProcessing) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = DocHeroMid)
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                DoctorGlossyPillButton(
+                    text = "Camera",
+                    icon = Icons.Filled.PhotoCamera,
+                    gradient = listOf(DocHeroMid, DocHeroTeal),
+                    height = 44.dp,
+                    enabled = !photoPicker.isProcessing,
+                    onClick = photoPicker.launchCamera,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("doctor_erx_camera_upload_btn")
+                )
+                DoctorGlossyPillButton(
+                    text = "Gallery",
+                    icon = Icons.Filled.PhotoLibrary,
+                    gradient = listOf(Color.White, Color(0xFFF0F9FF)),
+                    textColor = DocHeroDeep,
+                    borderColor = Color(0xFF7DD3FC),
+                    height = 44.dp,
+                    enabled = !photoPicker.isProcessing,
+                    onClick = photoPicker.launchGallery,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("doctor_erx_photo_upload_btn")
+                )
+            }
+        }
+
+        // 8. Bottom Side-by-Side Glossy 3D Pill Buttons
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -725,18 +939,14 @@ fun DoctorEPrescriptionScreen(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             DoctorGlossyPillButton(
-                text = if (attachedImagePath.isBlank()) "Upload Rx Photo" else "Change Rx Photo",
-                icon = Icons.Filled.AddPhotoAlternate,
+                text = if (attachedImagePath.isBlank()) "Upload Photo" else "Change Photo",
+                icon = Icons.Filled.CameraAlt,
                 gradient = listOf(DocHeroMid, DocHeroTeal),
                 height = 50.dp,
-                onClick = {
-                    photoPickerLauncher.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                    )
-                },
+                onClick = { showUploadSourceDialog = true },
                 modifier = Modifier
                     .weight(1f)
-                    .testTag("doctor_erx_photo_upload_btn")
+                    .testTag("doctor_erx_photo_chooser_btn")
             )
             DoctorGlossyPillButton(
                 text = "Save & Preview",
@@ -745,7 +955,7 @@ fun DoctorEPrescriptionScreen(
                 height = 50.dp,
                 onClick = {
                     val rx = DoctorPrescriptionRecord(
-                        id = "ERX-2026-${Random.nextInt(810, 999)}",
+                        id = "PRES-2026-${Random.nextInt(810, 999)}",
                         patientName = patientName.ifBlank { "Patient" },
                         patientId = selectedPatId,
                         ageGender = ageGender,
@@ -766,6 +976,15 @@ fun DoctorEPrescriptionScreen(
                     .testTag("save_preview_erx_button")
             )
         }
+    }
+
+    if (showUploadSourceDialog) {
+        PrescriptionUploadSourceDialog(
+            title = "Upload Prescription Photo",
+            onTakePhoto = photoPicker.launchCamera,
+            onChooseGallery = photoPicker.launchGallery,
+            onDismiss = { showUploadSourceDialog = false }
+        )
     }
 }
 

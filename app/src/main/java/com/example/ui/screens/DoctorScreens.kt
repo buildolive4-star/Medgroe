@@ -15,9 +15,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.Doctor
 import com.example.ui.components.*
@@ -54,7 +56,8 @@ fun DoctorSearchScreen(
         SmartSearchEngine.buildSuggestions(
             doctors = uiState.doctors,
             rawQuery = searchQuery,
-            maxSuggestions = 6
+            maxSuggestions = 8,
+            includeMedicines = true
         )
     }
 
@@ -143,9 +146,12 @@ fun DoctorSearchScreen(
                             textStyle = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                             placeholder = {
                                 Text(
-                                    "Search doctor, clinic, hospital...",
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    "Search doctor, clinic, hospital, medicine...",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             },
                             leadingIcon = {
@@ -177,11 +183,14 @@ fun DoctorSearchScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 60.dp)
+                                .onFocusChanged { focus ->
+                                    if (focus.isFocused) showSuggestions = true
+                                }
                                 .testTag("doctor_search_input")
                         )
                     }
 
-                    AnimatedVisibility(visible = showSuggestions && searchQuery.isNotBlank() && suggestions.isNotEmpty()) {
+                    AnimatedVisibility(visible = showSuggestions && suggestions.isNotEmpty()) {
                         Card(
                             shape = RoundedCornerShape(16.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -189,6 +198,28 @@ fun DoctorSearchScreen(
                             modifier = Modifier.fillMaxWidth().testTag("doctor_search_suggestions_card")
                         ) {
                             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (searchQuery.isBlank()) {
+                                            "Suggested Doctors, Clinics & Medicines"
+                                        } else {
+                                            "Suggestions (${suggestions.size})"
+                                        },
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MediTealDark,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    TextButton(onClick = { showSuggestions = false }) {
+                                        Text("Close", maxLines = 1, softWrap = false)
+                                    }
+                                }
                                 suggestions.forEachIndexed { idx, suggestion ->
                                     SmartSuggestionRow(
                                         suggestion = suggestion,
@@ -390,16 +421,18 @@ private fun DoctorListingCard(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = onViewDetails,
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                 ) {
-                    Text("Profile")
+                    Text("Profile", maxLines = 1, softWrap = false)
                 }
                 Button(
                     onClick = onBookNow,
                     shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                     modifier = Modifier.testTag("book_doctor_${doctor.id}")
                 ) {
-                    Text("Book Now")
+                    Text("Book Now", maxLines = 1, softWrap = false)
                 }
             }
         }

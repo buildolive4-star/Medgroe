@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.*
@@ -392,7 +393,7 @@ fun AddWalkInPatientSheet(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text("Add Walk-In Patient to Queue", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = DocSapphireDeep)
-            Text("Patient gets an instant OPD token and appears immediately in Queue, Details, E-Rx & History.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Patient gets an instant OPD token and appears immediately in Queue, Details, Prescription & History.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
             OutlinedTextField(
                 value = name,
@@ -591,8 +592,20 @@ fun DoctorConsultationEmrScreen(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(onClick = onOpenPrescriptionBuilder, modifier = Modifier.weight(1f)) { Text("Generate E-Rx") }
-                OutlinedButton(onClick = onOpenLabOrders, modifier = Modifier.weight(1f)) { Text("Order Labs") }
+                OutlinedButton(
+                    onClick = onOpenPrescriptionBuilder,
+                    contentPadding = PaddingValues(horizontal = 10.dp),
+                    modifier = Modifier.weight(1.15f)
+                ) {
+                    Text("Write Prescription", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                }
+                OutlinedButton(
+                    onClick = onOpenLabOrders,
+                    contentPadding = PaddingValues(horizontal = 10.dp),
+                    modifier = Modifier.weight(0.85f)
+                ) {
+                    Text("Order Labs", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(
@@ -602,8 +615,9 @@ fun DoctorConsultationEmrScreen(
                             false
                         )
                     },
+                    contentPadding = PaddingValues(horizontal = 10.dp),
                     modifier = Modifier.weight(1f).height(50.dp)
-                ) { Text("Save Draft") }
+                ) { Text("Save Draft", maxLines = 1, softWrap = false) }
                 Button(
                     onClick = {
                         onSaveConsultation(
@@ -612,8 +626,9 @@ fun DoctorConsultationEmrScreen(
                         )
                         onBack()
                     },
+                    contentPadding = PaddingValues(horizontal = 10.dp),
                     modifier = Modifier.weight(1f).height(50.dp)
-                ) { Text("Complete Visit") }
+                ) { Text("Complete Visit", maxLines = 1, softWrap = false) }
             }
         }
     }
@@ -663,7 +678,7 @@ fun DoctorPrescriptionPreviewScreen(
                     KeyValueRow("Uploaded By", rx.uploadedBy, valueColor = MediTealDark, boldValue = true)
                 }
                 HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
-                Text("Rx Medicines", style = MaterialTheme.typography.titleSmall, color = MediTeal, fontWeight = FontWeight.Bold)
+                Text("Prescribed Medicines", style = MaterialTheme.typography.titleSmall, color = MediTeal, fontWeight = FontWeight.Bold)
                 Spacer(modifier = Modifier.height(6.dp))
                 if (rx.medicines.isEmpty()) {
                     Text("Handwritten / uploaded prescription photo attached below.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -689,8 +704,8 @@ fun DoctorPrescriptionPreviewScreen(
             }
 
             PrescriptionImagePickerCard(
-                title = if (rx.imagePath.isBlank()) "Attach Handwritten Rx Photo" else "Attached Prescription Photo",
-                subtitle = "Photo will automatically be embedded in the generated PDF",
+                title = if (rx.imagePath.isBlank()) "Attach Prescription Photo" else "Attached Prescription Photo",
+                subtitle = "Capture with Camera or choose from Gallery (embedded in PDF)",
                 currentImagePath = rx.imagePath,
                 testTagPrefix = "doctor_rx_preview_photo",
                 onImageSaved = onAttachImage,
@@ -716,7 +731,8 @@ fun DoctorPrescriptionPreviewScreen(
                         }
                     },
                     enabled = !isGeneratingPdf,
-                    modifier = Modifier.weight(1f).height(50.dp).testTag("doctor_rx_download_pdf_btn")
+                    contentPadding = PaddingValues(horizontal = 10.dp),
+                    modifier = Modifier.weight(1.2f).height(50.dp).testTag("doctor_rx_download_pdf_btn")
                 ) {
                     if (isGeneratingPdf) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
@@ -724,7 +740,7 @@ fun DoctorPrescriptionPreviewScreen(
                         Icon(Icons.Outlined.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
                     }
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Download & Open PDF", fontWeight = FontWeight.Bold)
+                    Text("Download PDF", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
                 OutlinedButton(
                     onClick = {

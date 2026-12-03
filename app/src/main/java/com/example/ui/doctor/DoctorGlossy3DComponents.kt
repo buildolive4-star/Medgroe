@@ -365,7 +365,7 @@ fun DoctorGlossyPillButton(
             .background(Brush.horizontalGradient(effectiveColors))
             .border(BorderStroke(1.dp, borderColor), shape)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(
@@ -379,7 +379,7 @@ fun DoctorGlossyPillButton(
                     tint = textColor,
                     modifier = Modifier.size(16.dp)
                 )
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(4.dp))
             }
             Text(
                 text = text,
@@ -520,7 +520,8 @@ fun DoctorFloating3DBottomBar(
                     ) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier.padding(horizontal = 2.dp)
                         ) {
                             Icon(
                                 imageVector = icon,
@@ -532,7 +533,7 @@ fun DoctorFloating3DBottomBar(
                             Text(
                                 text = label,
                                 style = MaterialTheme.typography.labelSmall,
-                                fontSize = 10.sp,
+                                fontSize = if (label.length > 9) 9.sp else 10.sp,
                                 fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
                                 color = if (selected) DocHeroDeep else Color(0xFF1E3A5F),
                                 maxLines = 1,

@@ -466,23 +466,25 @@ fun ReceptionOpdPatientDetailEditSheet(
                     OutlinedButton(
                         onClick = { onUploadRxForPatient(patient.patientName) },
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f).height(48.dp)
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        modifier = Modifier.weight(1.05f).height(48.dp)
                     ) {
                         Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Upload Rx", maxLines = 1, softWrap = false)
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("Prescription", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                     Button(
                         onClick = { isEditMode = true },
                         shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
                         modifier = Modifier
-                            .weight(1.3f)
+                            .weight(1.25f)
                             .height(48.dp)
                             .testTag("reception_edit_all_opd_cta")
                     ) {
                         Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Edit All Parameters", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("Edit All Details", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                 } else {
                     OutlinedButton(

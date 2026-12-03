@@ -215,7 +215,7 @@ fun PortalHubScreen(
 
             PortalCard(
                 title = "Doctor Clinical Suite",
-                subtitle = "Executive Sapphire-Emerald EMR, Live OPD queue, E-Rx builder, IPD rounds & chat",
+                subtitle = "Executive Sapphire-Emerald EMR, Live OPD queue, Prescription builder, IPD rounds & chat",
                 badge = if (cfg.doctorPanelEnabled) "EXECUTIVE EMR • ${suiteState.opdQueue.count { it.isToday }} OPD" else "PAUSED BY ADMIN",
                 icon = Icons.Filled.MedicalServices,
                 accentColor = if (cfg.doctorPanelEnabled) DocSapphireDeep else MediWarning,

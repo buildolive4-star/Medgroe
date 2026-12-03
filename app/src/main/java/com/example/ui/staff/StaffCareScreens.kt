@@ -385,7 +385,7 @@ fun StaffDashboardScreen(
                         Icon(Icons.Filled.Desk, contentDescription = null, tint = MediTealDark, modifier = Modifier.size(28.dp))
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
-                            Text("Receptionist Desk: Fees & Rx Upload", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MediTealDark)
+                            Text("Receptionist Desk: Fees & Prescriptions", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MediTealDark)
                             Text("Edit doctor/OPD consultation fees & upload prescription photos", style = MaterialTheme.typography.bodySmall, color = MediNavy)
                         }
                     }
@@ -420,7 +420,7 @@ fun StaffDashboardScreen(
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val quick = buildList {
-                    add("Reception: Edit Fees & Rx" to StaffRoutes.RECEPTION_DESK)
+                    add("Reception: Fees & Prescriptions" to StaffRoutes.RECEPTION_DESK)
                     if (uiState.featureConfig.liveChatEnabled || uiState.isMainAdmin) {
                         add("Live Team Chat" to StaffRoutes.CHAT)
                     }

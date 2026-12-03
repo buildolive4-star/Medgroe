@@ -982,7 +982,7 @@ class HmsSuiteViewModel(
         syncClinicalRecord(
             recordId = rxId,
             recordType = "PRESCRIPTION_IMAGE",
-            title = "Uploaded Rx Photo ($uploadedByRole): $cleanTitle",
+            title = "Uploaded Prescription Photo ($uploadedByRole): $cleanTitle",
             subtitle = cleanDoctor,
             patientName = cleanPatient,
             department = matchedQueue?.department ?: _uiState.value.doctorProfile.department,

@@ -1,5 +1,6 @@
 package com.example.ui.doctor
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -25,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -40,6 +42,7 @@ import com.example.data.*
 import com.example.ui.components.AdminBroadcastBanner
 import com.example.ui.components.DoctorAvatar
 import com.example.ui.theme.*
+import com.example.util.SmartSearchEngine
 import com.example.viewmodel.HmsSuiteUiState
 
 /**
@@ -87,6 +90,20 @@ fun DoctorOpdQueueScreen(
 
     var inspectedPatient by remember { mutableStateOf<DoctorOpdItem?>(null) }
     var showAddPatientSheet by remember { mutableStateOf(false) }
+    var doctorSearchQuery by remember { mutableStateOf("") }
+    var showDoctorSuggestions by remember { mutableStateOf(false) }
+
+    val filteredQueue = remember(today, doctorSearchQuery) {
+        val q = doctorSearchQuery.trim()
+        if (q.isBlank()) today else today.filter {
+            it.patientName.contains(q, ignoreCase = true) ||
+                it.tokenNumber.contains(q, ignoreCase = true) ||
+                it.reason.contains(q, ignoreCase = true)
+        }
+    }
+    val doctorMedSuggestions = remember(doctorSearchQuery) {
+        SmartSearchEngine.buildMedicineSuggestions(doctorSearchQuery, maxResults = 4)
+    }
 
     val pulseAnim = rememberInfiniteTransition(label = "doc_home_pulse")
     val liveDotAlpha by pulseAnim.animateFloat(
@@ -417,7 +434,7 @@ fun DoctorOpdQueueScreen(
                     DoctorKpi3DCard(
                         title = "E-Prescriptions",
                         value = "${uiState.doctorPrescriptions.size}",
-                        subtitle = "Digital Rx synced",
+                        subtitle = "Digital prescriptions",
                         valueColor = DocBlueLink,
                         badgeBg = Color(0xFFDBEAFE),
                         badgeTint = DocBlueLink,
@@ -429,7 +446,7 @@ fun DoctorOpdQueueScreen(
             }
         }
 
-        // 3. Live OPD Queue Section Header + Checkup 3D Sticker + [+ Add] & [Queue] Pills (Exact Image 1!)
+        // 3. Live OPD Queue Section Header + Search Patient / Medicine Suggestions Bar
         item {
             Doctor3DGlassCard(
                 modifier = Modifier
@@ -458,7 +475,7 @@ fun DoctorOpdQueueScreen(
                             maxLines = 1
                         )
                         Text(
-                            text = "Tap patient for details, Rx, history & follow-up",
+                            text = "Tap patient for details, prescription & history",
                             style = MaterialTheme.typography.labelSmall,
                             color = DocSlateText,
                             maxLines = 2,
@@ -477,11 +494,136 @@ fun DoctorOpdQueueScreen(
                         modifier = Modifier.testTag("doctor_queue_add_patient_top_btn")
                     )
                 }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                OutlinedTextField(
+                    value = doctorSearchQuery,
+                    onValueChange = {
+                        doctorSearchQuery = it
+                        showDoctorSuggestions = true
+                    },
+                    placeholder = {
+                        Text(
+                            text = "Search patient, token or medicine...",
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(Icons.Filled.Search, contentDescription = "Search queue and medicines", tint = DocHeroMid, modifier = Modifier.size(20.dp))
+                    },
+                    trailingIcon = {
+                        if (doctorSearchQuery.isNotEmpty() || showDoctorSuggestions) {
+                            IconButton(onClick = {
+                                doctorSearchQuery = ""
+                                showDoctorSuggestions = false
+                            }) {
+                                Icon(Icons.Filled.Close, contentDescription = "Clear search", modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = Color.White,
+                        unfocusedContainerColor = Color.White.copy(alpha = 0.92f),
+                        focusedBorderColor = DocHeroMid,
+                        unfocusedBorderColor = Color(0xFFBAE6FD)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { if (it.isFocused) showDoctorSuggestions = true }
+                        .testTag("doctor_opd_search_input")
+                )
+
+                AnimatedVisibility(visible = showDoctorSuggestions) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.White.copy(alpha = 0.96f))
+                            .border(1.dp, Color(0xFFBAE6FD), RoundedCornerShape(14.dp))
+                            .padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Quick Suggestions (Patients & Medicines)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = DocHeroDeep,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = { showDoctorSuggestions = false },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                            ) {
+                                Text("Close", fontSize = 11.sp, maxLines = 1, softWrap = false)
+                            }
+                        }
+                        filteredQueue.take(3).forEach { pat ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        showDoctorSuggestions = false
+                                        inspectedPatient = pat
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Filled.Person, contentDescription = null, tint = DocEmeraldBtnStart, modifier = Modifier.size(17.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("${pat.tokenNumber} • ${pat.patientName}", style = MaterialTheme.typography.labelMedium, color = DocNavyInk, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(pat.reason, style = MaterialTheme.typography.labelSmall, color = DocSlateText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                Text("Patient", fontSize = 10.sp, color = DocEmeraldBtnStart, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false)
+                            }
+                        }
+                        if (doctorMedSuggestions.isNotEmpty()) {
+                            HorizontalDivider(color = Color(0xFFE2E8F0))
+                            doctorMedSuggestions.forEach { med ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            showDoctorSuggestions = false
+                                            onToast("${med.name}: ${med.defaultDosage} (${med.timingNote}) • ${med.defaultDuration}")
+                                            onOpenPrescription()
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Filled.Medication, contentDescription = null, tint = Color(0xFF7C3AED), modifier = Modifier.size(17.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(med.name, style = MaterialTheme.typography.labelMedium, color = DocNavyInk, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text("${med.commonUse} • ${med.defaultDosage} • ${med.defaultDuration}", style = MaterialTheme.typography.labelSmall, color = DocSlateText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    Text("Medicine", fontSize = 10.sp, color = Color(0xFF7C3AED), fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
         // 4. Image-1 Glossy 3D Patient Queue Cards
-        items(today, key = { it.appointmentId }) { q ->
+        items(filteredQueue, key = { it.appointmentId }) { q ->
             DoctorImage1QueueCard(
                 q = q,
                 onClick = { inspectedPatient = q },
@@ -1145,10 +1287,12 @@ fun DoctorDashboardScreen(
                         color = Color.White.copy(alpha = 0.22f)
                     ) {
                         Text(
-                            text = "E-Rx Studio →",
+                            text = "Prescription →",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White,
                             fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
@@ -1216,7 +1360,7 @@ fun DoctorDashboardScreen(
             ) {
                 CommandMiniModuleCard(
                     title = "Previous Prescriptions (${patientRxs.size})",
-                    subtitle = if (patientRxs.isEmpty()) "Tap to open E-Rx history" else "${patientRxs.first().diagnosis}",
+                    subtitle = if (patientRxs.isEmpty()) "Tap to open prescription history" else "${patientRxs.first().diagnosis}",
                     headerColors = listOf(Color(0xFF7C3AED), Color(0xFF6366F1)),
                     icon = Icons.Filled.Description,
                     onClick = { onOpenHistoryFor(activePatient?.patientName ?: "Rohan Sharma") },
@@ -1251,7 +1395,7 @@ fun DoctorDashboardScreen(
                 ) {
                     val tiles = listOf(
                         Triple("OPD EMR", DoctorRoutes.consultation(activePatient?.appointmentId ?: "APT-2026-9041"), Icons.Filled.MedicalInformation),
-                        Triple("E-Rx Studio", DoctorRoutes.E_PRESCRIPTION, Icons.Filled.EditNote),
+                        Triple("Prescription", DoctorRoutes.E_PRESCRIPTION, Icons.Filled.EditNote),
                         Triple("IPD Rounds", DoctorRoutes.DOCTOR_ROUNDS, Icons.Filled.Hotel),
                         Triple("Lab Review", DoctorRoutes.LAB_REVIEW, Icons.Filled.Science),
                         Triple("Nurse Orders", DoctorRoutes.NURSE_INSTRUCTIONS, Icons.Filled.HealthAndSafety),

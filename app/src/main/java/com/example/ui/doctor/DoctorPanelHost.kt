@@ -160,7 +160,7 @@ fun DoctorPanelHost(
         val bottomTabs = remember {
             listOf(
                 Triple("Queue", DoctorRoutes.OPD_QUEUE, Icons.Filled.Groups),
-                Triple("E-Rx", DoctorRoutes.E_PRESCRIPTION, Icons.Filled.EditNote),
+                Triple("Prescription", DoctorRoutes.E_PRESCRIPTION, Icons.Filled.EditNote),
                 Triple("History", DoctorRoutes.PATIENT_HISTORY, Icons.Filled.History),
                 Triple("Follow-up", DoctorRoutes.FOLLOW_UPS, Icons.Filled.EventRepeat),
                 Triple("Command", DoctorRoutes.DASHBOARD, Icons.Filled.Dashboard)

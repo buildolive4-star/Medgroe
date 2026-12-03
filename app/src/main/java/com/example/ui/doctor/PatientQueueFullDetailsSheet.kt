@@ -265,7 +265,7 @@ fun PatientQueueFullDetailsSheet(
                                 .padding(bottom = 6.dp)
                         ) {
                             Column(modifier = Modifier.padding(10.dp)) {
-                                Text("Rx ${rx.date} • ${rx.diagnosis}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MediTealDark)
+                                Text("Prescription ${rx.date} • ${rx.diagnosis}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MediTealDark)
                                 Text(
                                     text = rx.medicines.joinToString(", ") { "${it.name} (${it.duration})" },
                                     style = MaterialTheme.typography.bodySmall,

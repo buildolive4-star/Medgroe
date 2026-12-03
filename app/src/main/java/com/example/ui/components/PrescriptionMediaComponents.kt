@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.graphics.pdf.PdfRenderer
@@ -7,6 +9,7 @@ import android.os.ParcelFileDescriptor
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,9 +33,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
 import com.example.ui.theme.*
 import com.example.util.PrescriptionPdfHelper
 import com.example.util.SavedPdfResult
@@ -40,6 +46,190 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+
+/**
+ * Reusable controller supporting BOTH live Camera capture (with runtime CAMERA permission + FileProvider)
+ * and zero-permission Android Photo Picker (Gallery) for Play-Policy compliant prescription photo uploads.
+ */
+class PrescriptionPhotoPickerController(
+    val isProcessing: Boolean,
+    val launchCamera: () -> Unit,
+    val launchGallery: () -> Unit
+)
+
+@Composable
+fun rememberPrescriptionPhotoPicker(
+    onImageSaved: (String) -> Unit,
+    onError: (String) -> Unit = {}
+): PrescriptionPhotoPickerController {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var isProcessing by remember { mutableStateOf(false) }
+    var pendingCameraFile by remember { mutableStateOf<File?>(null) }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            isProcessing = true
+            scope.launch {
+                val res = PrescriptionPdfHelper.copyPickedImageToInternal(context, uri)
+                isProcessing = false
+                res.onSuccess { savedPath ->
+                    onImageSaved(savedPath)
+                }.onFailure { err ->
+                    onError(err.localizedMessage ?: "Could not load selected image")
+                }
+            }
+        }
+    }
+
+    val takePictureLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val file = pendingCameraFile
+        pendingCameraFile = null
+        if (success && file != null) {
+            isProcessing = true
+            scope.launch {
+                val res = PrescriptionPdfHelper.finalizeCameraCaptureFile(file)
+                isProcessing = false
+                res.onSuccess { savedPath ->
+                    onImageSaved(savedPath)
+                }.onFailure { err ->
+                    onError(err.localizedMessage ?: "Could not process camera photo")
+                }
+            }
+        } else {
+            runCatching { file?.delete() }
+        }
+    }
+
+    fun startCameraCapture() {
+        try {
+            val (uri, file) = PrescriptionPdfHelper.createCameraCaptureTarget(context)
+            pendingCameraFile = file
+            takePictureLauncher.launch(uri)
+        } catch (e: Exception) {
+            pendingCameraFile = null
+            onError(e.localizedMessage ?: "Unable to open camera on this device")
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            startCameraCapture()
+        } else {
+            onError("Camera permission denied. You can still choose a photo from Gallery.")
+        }
+    }
+
+    return PrescriptionPhotoPickerController(
+        isProcessing = isProcessing,
+        launchCamera = {
+            val hasPermission = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.CAMERA
+            ) == PackageManager.PERMISSION_GRANTED
+            if (hasPermission) {
+                startCameraCapture()
+            } else {
+                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+            }
+        },
+        launchGallery = {
+            photoPickerLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+        }
+    )
+}
+
+/**
+ * Clean source chooser dialog letting the user pick between Camera capture and Gallery photo picker.
+ */
+@Composable
+fun PrescriptionUploadSourceDialog(
+    title: String = "Upload Prescription Photo",
+    onTakePhoto: () -> Unit,
+    onChooseGallery: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(22.dp),
+        title = {
+            Text(
+                text = title,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Choose how you want to attach the prescription photo:",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Button(
+                    onClick = {
+                        onDismiss()
+                        onTakePhoto()
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MediTeal),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("prescription_source_camera_btn")
+                ) {
+                    Icon(Icons.Filled.PhotoCamera, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Take Photo (Camera)",
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        onDismiss()
+                        onChooseGallery()
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.2.dp, MediTeal),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("prescription_source_gallery_btn")
+                ) {
+                    Icon(Icons.Filled.PhotoLibrary, contentDescription = null, tint = MediTealDark, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Choose from Gallery",
+                        color = MediTealDark,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", maxLines = 1, softWrap = false)
+            }
+        }
+    )
+}
 
 /**
  * Displays a locally stored prescription image with tap-to-zoom full-screen preview.
@@ -88,7 +278,13 @@ fun LocalPrescriptionImage(
                     ) {
                         Icon(Icons.Filled.ZoomIn, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Tap to view", style = MaterialTheme.typography.labelSmall, color = Color.White)
+                        Text(
+                            text = "Tap to view",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                 }
             }
@@ -129,40 +325,24 @@ fun LocalPrescriptionImage(
 }
 
 /**
- * Play-Policy compliant zero-permission Prescription Image Uploader card
- * using ActivityResultContracts.PickVisualMedia (ImageOnly).
+ * Play-Policy compliant Prescription Image Uploader card with BOTH
+ * live Camera capture (TakePicture + runtime CAMERA permission) and Gallery Photo Picker (PickVisualMedia).
  */
 @Composable
 fun PrescriptionImagePickerCard(
     title: String,
     subtitle: String,
     currentImagePath: String,
-    buttonLabel: String = if (currentImagePath.isBlank()) "Upload Prescription Image" else "Change Prescription Image",
+    buttonLabel: String = if (currentImagePath.isBlank()) "Upload Prescription" else "Change Prescription",
     testTagPrefix: String = "rx_image_picker",
     onImageSaved: (String) -> Unit,
     onClearImage: (() -> Unit)? = null,
     onError: (String) -> Unit = {}
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var isProcessing by remember { mutableStateOf(false) }
-
-    val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            isProcessing = true
-            scope.launch {
-                val res = PrescriptionPdfHelper.copyPickedImageToInternal(context, uri)
-                isProcessing = false
-                res.onSuccess { savedPath ->
-                    onImageSaved(savedPath)
-                }.onFailure { err ->
-                    onError(err.localizedMessage ?: "Could not load selected image")
-                }
-            }
-        }
-    }
+    val picker = rememberPrescriptionPhotoPicker(
+        onImageSaved = onImageSaved,
+        onError = onError
+    )
 
     MediCareCard(
         containerColor = MediTealSoft.copy(alpha = 0.55f),
@@ -177,8 +357,19 @@ fun PrescriptionImagePickerCard(
                 Icon(Icons.Filled.AddPhotoAlternate, contentDescription = null, tint = MediTealDark, modifier = Modifier.size(24.dp))
                 Spacer(modifier = Modifier.width(10.dp))
                 Column {
-                    Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MediTealDark)
-                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MediTealDark,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
             if (currentImagePath.isNotBlank() && onClearImage != null) {
@@ -200,28 +391,71 @@ fun PrescriptionImagePickerCard(
         }
 
         Spacer(modifier = Modifier.height(10.dp))
-        Button(
-            onClick = {
-                photoPickerLauncher.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                )
-            },
-            enabled = !isProcessing,
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = MediTeal),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .testTag("${testTagPrefix}_button")
-        ) {
-            if (isProcessing) {
+        if (picker.isProcessing) {
+            Button(
+                onClick = {},
+                enabled = false,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = MediTeal),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+            ) {
                 CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Saving Image...", fontWeight = FontWeight.Bold)
-            } else {
-                Icon(Icons.Filled.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(buttonLabel, fontWeight = FontWeight.Bold)
+                Text("Saving Photo...", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = picker.launchCamera,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MediTeal),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("${testTagPrefix}_camera_button")
+                ) {
+                    Icon(Icons.Filled.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Camera",
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                OutlinedButton(
+                    onClick = picker.launchGallery,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.3.dp, MediTeal),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = Color.White.copy(alpha = 0.9f),
+                        contentColor = MediTealDark
+                    ),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("${testTagPrefix}_button")
+                ) {
+                    Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Gallery",
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
@@ -299,7 +533,9 @@ fun InAppPdfViewerDialog(
                             text = pdfResult.fileName,
                             style = MaterialTheme.typography.titleSmall,
                             color = Color.White,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = if (pdfResult.savedToPublicDownloads) {
@@ -308,7 +544,9 @@ fun InAppPdfViewerDialog(
                                 "PDF Ready to View & Share"
                             },
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.9f)
+                            color = Color.White.copy(alpha = 0.9f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     IconButton(onClick = onDismiss) {
@@ -369,6 +607,7 @@ fun InAppPdfViewerDialog(
                     Button(
                         onClick = onOpenExternal,
                         shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
@@ -376,11 +615,12 @@ fun InAppPdfViewerDialog(
                     ) {
                         Icon(Icons.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Open App", fontWeight = FontWeight.Bold)
+                        Text("Open App", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                     OutlinedButton(
                         onClick = onShare,
                         shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
@@ -388,7 +628,7 @@ fun InAppPdfViewerDialog(
                     ) {
                         Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Share / Print", fontWeight = FontWeight.Bold)
+                        Text("Share / Print", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

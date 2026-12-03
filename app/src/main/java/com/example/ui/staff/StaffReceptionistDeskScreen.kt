@@ -1,5 +1,6 @@
 package com.example.ui.staff
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -24,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -37,6 +39,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.Doctor
 import com.example.data.DoctorOpdItem
@@ -47,6 +50,8 @@ import com.example.ui.doctor.ConditionBadge
 import com.example.ui.theme.*
 import com.example.util.PrescriptionPdfHelper
 import com.example.util.SavedPdfResult
+import com.example.util.SearchSuggestionType
+import com.example.util.SmartSearchEngine
 import com.example.viewmodel.HmsSuiteUiState
 import kotlinx.coroutines.launch
 
@@ -84,6 +89,7 @@ fun StaffReceptionistDeskScreen(
 
     // Patients tab state
     var patientSearch by remember { mutableStateOf("") }
+    var showPatientSuggestions by remember { mutableStateOf(false) }
     var recordFilter by remember { mutableStateOf("All") }
     var selectedOpdId by remember { mutableStateOf<String?>(null) }
     var selectedIpdId by remember { mutableStateOf<String?>(null) }
@@ -91,6 +97,7 @@ fun StaffReceptionistDeskScreen(
 
     // Fees / Doctors tab state
     var feeSearch by remember { mutableStateOf("") }
+    var showDoctorFeeSuggestions by remember { mutableStateOf(false) }
     var editingDoctor by remember { mutableStateOf<Doctor?>(null) }
     var editingOpdItem by remember { mutableStateOf<DoctorOpdItem?>(null) }
 
@@ -304,7 +311,7 @@ fun StaffReceptionistDeskScreen(
                         modifier = Modifier.weight(1f).testTag("reception_tab_fees")
                     )
                     Glossy3DTabCard(
-                        label = "Rx Photo",
+                        label = "Prescription",
                         icon = Icons.Filled.AddPhotoAlternate,
                         selected = selectedTab == 2,
                         unselectedTint = GlossPurpleAccent,
@@ -396,48 +403,111 @@ fun StaffReceptionistDeskScreen(
                         }
                     }
 
-                    // Glossy 3D Pill Search Bar (Image 4)
+                    // Glossy 3D Pill Search Bar with Live Patient Suggestions
                     item {
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = Color.White,
-                            border = BorderStroke(1.2.dp, GlossSkyBlue.copy(alpha = 0.55f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .shadow(6.dp, RoundedCornerShape(50), spotColor = GlossSkyBlue.copy(alpha = 0.35f))
-                        ) {
-                            OutlinedTextField(
-                                value = patientSearch,
-                                onValueChange = { patientSearch = it },
-                                placeholder = { Text("Search patient, token, mobile...", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = GlossBrightBlue) },
-                                trailingIcon = {
-                                    if (patientSearch.isNotBlank()) {
-                                        IconButton(onClick = { patientSearch = "" }) {
-                                            Icon(Icons.Filled.Clear, contentDescription = "Clear search", tint = GlossNavy)
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = Color.White,
+                                border = BorderStroke(1.2.dp, GlossSkyBlue.copy(alpha = 0.55f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .shadow(6.dp, RoundedCornerShape(50), spotColor = GlossSkyBlue.copy(alpha = 0.35f))
+                            ) {
+                                OutlinedTextField(
+                                    value = patientSearch,
+                                    onValueChange = {
+                                        patientSearch = it
+                                        showPatientSuggestions = true
+                                    },
+                                    placeholder = { Text("Search patient, token, mobile...", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+                                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = GlossBrightBlue) },
+                                    trailingIcon = {
+                                        if (patientSearch.isNotBlank() || showPatientSuggestions) {
+                                            IconButton(onClick = {
+                                                patientSearch = ""
+                                                showPatientSuggestions = false
+                                            }) {
+                                                Icon(Icons.Filled.Clear, contentDescription = "Clear search", tint = GlossNavy)
+                                            }
+                                        } else {
+                                            Box(
+                                                modifier = Modifier
+                                                    .padding(end = 8.dp)
+                                                    .size(34.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color(0xFFE0F2FE)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(Icons.Filled.Tune, contentDescription = null, tint = GlossBrightBlue, modifier = Modifier.size(18.dp))
+                                            }
                                         }
-                                    } else {
-                                        Box(
-                                            modifier = Modifier
-                                                .padding(end = 8.dp)
-                                                .size(34.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(0xFFE0F2FE)),
-                                            contentAlignment = Alignment.Center
+                                    },
+                                    singleLine = true,
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = Color.Transparent,
+                                        unfocusedBorderColor = Color.Transparent,
+                                        focusedContainerColor = Color.Transparent,
+                                        unfocusedContainerColor = Color.Transparent
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .onFocusChanged { if (it.isFocused) showPatientSuggestions = true }
+                                        .testTag("reception_patient_search")
+                                )
+                            }
+
+                            AnimatedVisibility(visible = showPatientSuggestions && (filteredOpd.isNotEmpty() || filteredIpd.isNotEmpty())) {
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = Color.White,
+                                    border = BorderStroke(1.dp, GlossSkyBlue.copy(alpha = 0.55f)),
+                                    shadowElevation = 4.dp,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Icon(Icons.Filled.Tune, contentDescription = null, tint = GlossBrightBlue, modifier = Modifier.size(18.dp))
+                                            Text(
+                                                text = "Suggested Patients",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = GlossRoyalBlue,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            TextButton(
+                                                onClick = { showPatientSuggestions = false },
+                                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                            ) {
+                                                Text("Close", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
+                                            }
+                                        }
+                                        filteredOpd.take(4).forEach { pat ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .clickable {
+                                                        showPatientSuggestions = false
+                                                        selectedOpdId = pat.appointmentId
+                                                    }
+                                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(Icons.Filled.Person, contentDescription = null, tint = GlossGreenDeep, modifier = Modifier.size(18.dp))
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text("${pat.tokenNumber} • ${pat.patientName}", style = MaterialTheme.typography.labelLarge, color = GlossNavy, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    Text("${pat.department} • ${pat.phone}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                }
+                                                StatusPill("OPD", GlossMintSoft, GlossGreenDeep)
+                                            }
                                         }
                                     }
-                                },
-                                singleLine = true,
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = Color.Transparent,
-                                    unfocusedBorderColor = Color.Transparent,
-                                    focusedContainerColor = Color.Transparent,
-                                    unfocusedContainerColor = Color.Transparent
-                                ),
-                                modifier = Modifier.fillMaxWidth().testTag("reception_patient_search")
-                            )
+                                }
+                            }
                         }
                     }
 
@@ -616,8 +686,18 @@ fun StaffReceptionistDeskScreen(
                     else uiState.adminDoctors.filter {
                         it.name.lowercase().contains(fq) ||
                             it.department.lowercase().contains(fq) ||
-                            it.specialization.lowercase().contains(fq)
+                            it.specialization.lowercase().contains(fq) ||
+                            it.clinicName.lowercase().contains(fq) ||
+                            it.hospitalName.lowercase().contains(fq)
                     }
+                }
+                val doctorFeeSuggestions = remember(uiState.adminDoctors, feeSearch) {
+                    SmartSearchEngine.buildSuggestions(
+                        doctors = uiState.adminDoctors,
+                        rawQuery = feeSearch,
+                        maxSuggestions = 6,
+                        includeMedicines = false
+                    )
                 }
 
                 LazyColumn(
@@ -625,33 +705,113 @@ fun StaffReceptionistDeskScreen(
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Glossy Search Bar matching Image 6
+                    // Glossy Doctor / Clinic Search Bar with Live Autocomplete Suggestions
                     item {
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = Color.White,
-                            border = BorderStroke(1.2.dp, GlossSkyBlue.copy(alpha = 0.6f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .shadow(6.dp, RoundedCornerShape(50), spotColor = GlossSkyBlue.copy(alpha = 0.35f))
-                        ) {
-                            OutlinedTextField(
-                                value = feeSearch,
-                                onValueChange = { feeSearch = it },
-                                placeholder = { Text("Search doctor or department...", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = GlossBrightBlue) },
-                                trailingIcon = {
-                                    Icon(Icons.Filled.Tune, contentDescription = null, tint = GlossRoyalBlue)
-                                },
-                                singleLine = true,
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = Color.Transparent,
-                                    unfocusedBorderColor = Color.Transparent,
-                                    focusedContainerColor = Color.Transparent,
-                                    unfocusedContainerColor = Color.Transparent
-                                ),
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = Color.White,
+                                border = BorderStroke(1.2.dp, GlossSkyBlue.copy(alpha = 0.6f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .shadow(6.dp, RoundedCornerShape(50), spotColor = GlossSkyBlue.copy(alpha = 0.35f))
+                            ) {
+                                OutlinedTextField(
+                                    value = feeSearch,
+                                    onValueChange = {
+                                        feeSearch = it
+                                        showDoctorFeeSuggestions = true
+                                    },
+                                    placeholder = { Text("Search doctor, clinic or specialty...", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+                                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = GlossBrightBlue) },
+                                    trailingIcon = {
+                                        if (feeSearch.isNotBlank() || showDoctorFeeSuggestions) {
+                                            IconButton(onClick = {
+                                                feeSearch = ""
+                                                showDoctorFeeSuggestions = false
+                                            }) {
+                                                Icon(Icons.Filled.Clear, contentDescription = "Clear doctor search", tint = GlossNavy)
+                                            }
+                                        } else {
+                                            Icon(Icons.Filled.Tune, contentDescription = null, tint = GlossRoyalBlue)
+                                        }
+                                    },
+                                    singleLine = true,
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = Color.Transparent,
+                                        unfocusedBorderColor = Color.Transparent,
+                                        focusedContainerColor = Color.Transparent,
+                                        unfocusedContainerColor = Color.Transparent
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .onFocusChanged { if (it.isFocused) showDoctorFeeSuggestions = true }
+                                        .testTag("reception_doctor_fee_search")
+                                )
+                            }
+
+                            AnimatedVisibility(visible = showDoctorFeeSuggestions && doctorFeeSuggestions.isNotEmpty()) {
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = Color.White,
+                                    border = BorderStroke(1.dp, GlossSkyBlue.copy(alpha = 0.55f)),
+                                    shadowElevation = 4.dp,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "Suggested Doctors & Clinics",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = GlossRoyalBlue,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            TextButton(
+                                                onClick = { showDoctorFeeSuggestions = false },
+                                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                            ) {
+                                                Text("Close", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
+                                            }
+                                        }
+                                        doctorFeeSuggestions.forEach { sug ->
+                                            val icon = when (sug.type) {
+                                                SearchSuggestionType.DOCTOR -> Icons.Filled.MedicalServices
+                                                SearchSuggestionType.CLINIC -> Icons.Filled.Storefront
+                                                SearchSuggestionType.HOSPITAL -> Icons.Filled.LocalHospital
+                                                else -> Icons.Filled.Category
+                                            }
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .clickable {
+                                                        showDoctorFeeSuggestions = false
+                                                        val doc = sug.doctorId?.let { id -> uiState.adminDoctors.find { it.id == id } }
+                                                        if (doc != null) {
+                                                            editingDoctor = doc
+                                                        } else {
+                                                            feeSearch = sug.query
+                                                        }
+                                                    }
+                                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(icon, contentDescription = null, tint = GlossRoyalBlue, modifier = Modifier.size(18.dp))
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(sug.title, style = MaterialTheme.typography.labelLarge, color = GlossNavy, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    Text(sug.subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                }
+                                                StatusPill(sug.type.badgeLabel, GlossMintSoft, GlossGreenDeep)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -809,7 +969,7 @@ fun StaffReceptionistDeskScreen(
                             OutlinedTextField(
                                 value = rxTitle,
                                 onValueChange = { rxTitle = it },
-                                label = { Text("Diagnosis / Rx Label") },
+                                label = { Text("Diagnosis / Prescription Label") },
                                 singleLine = true,
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.fillMaxWidth()
@@ -827,7 +987,7 @@ fun StaffReceptionistDeskScreen(
 
                             PrescriptionImagePickerCard(
                                 title = "Prescription Image *",
-                                subtitle = "Pick prescription photo from gallery",
+                                subtitle = "Capture with Camera or choose from Gallery",
                                 currentImagePath = rxImagePath,
                                 testTagPrefix = "reception_rx_photo",
                                 onImageSaved = { rxImagePath = it },

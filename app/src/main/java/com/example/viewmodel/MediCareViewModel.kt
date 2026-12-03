@@ -695,14 +695,14 @@ class MediCareViewModel(
         val profile = _uiState.value.patientProfile
         val cleanTitle = title.trim().ifBlank { "Uploaded Prescription Photo" }
         val cleanDoctor = doctorName.trim().ifBlank { "Attending Physician" }
-        val cleanNotes = notes.trim().ifBlank { "Uploaded by patient from device gallery" }
-        val rxId = "RX-IMG-${Random.nextInt(1000, 9999)}"
+        val cleanNotes = notes.trim().ifBlank { "Uploaded by patient from camera or gallery" }
+        val rxId = "PRES-IMG-${Random.nextInt(1000, 9999)}"
         val newRx = Prescription(
             id = rxId,
             title = cleanTitle,
             date = "Today",
             doctorName = cleanDoctor,
-            doctorQualification = "Uploaded Rx Record",
+            doctorQualification = "Uploaded Prescription Record",
             department = "OPD / Clinic",
             patientName = profile.fullName,
             patientId = profile.patientId,
@@ -720,7 +720,7 @@ class MediCareViewModel(
             firestoreRepo.publishHospitalSyncEvent(
                 recordId = rxId,
                 eventType = "PRESCRIPTION_IMAGE",
-                title = "Patient Uploaded Rx: $cleanTitle",
+                title = "Patient Uploaded Prescription: $cleanTitle",
                 subtitle = cleanDoctor,
                 patientName = profile.fullName,
                 department = "OPD",
